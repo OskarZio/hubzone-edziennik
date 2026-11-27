@@ -1591,9 +1591,9 @@ HZ.freezeChampions = async ({ users, logs, appr, hidden }) => {
         const bw = c.consent.health ? c.bodyweight : null, bwUse = bw > 0 ? bw : c.sex === "K" ? 65 : c.sex === "M" ? 80 : 75;
         const m = HZ.computeStats(mine, appr || {}, { from:k + "-01", to:end, bw:bwUse }), full = HZ.rankFull(mine, appr || {}, bw, c.birthYear, c.sex);
         rows.push({ id:c.id, name:c.name || "", points:m.points || 0, adj:(full.sc && full.sc.main) || 0, beats:m.beats || 0, pct:Math.max(0, m.progress || 0) }); }
-      const top = (val, fmt) => { const best = Math.max(0, ...rows.map(val)); return best > 0 ? rows.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name, v:fmt(r) })) : []; };
-      const w = { points: top(r => r.points, r => `${r.points} pkt`), adj: top(r => r.adj, r => `${r.adj} pkt siły`),
-        progress: top(r => r.beats * 1000 + Math.min(999, r.pct), r => `${r.beats} ${HZ.plural(r.beats, "pobicie", "pobicia", "pobić")}` + (r.pct ? ` · +${String(r.pct).replace(".", ",")}%` : "")) };
+      const top = (val, fmt, raw) => { const best = Math.max(0, ...rows.map(val)); return best > 0 ? rows.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name, v:fmt(r), n:raw(r) })) : []; };
+      const w = { points: top(r => r.points, r => `${r.points} pkt`, r => r.points), adj: top(r => r.adj, r => `${r.adj} pkt siły`, r => r.adj),
+        progress: top(r => r.beats * 1000 + Math.min(999, r.pct), r => `${r.beats} ${HZ.plural(r.beats, "pobicie", "pobicia", "pobić")}` + (r.pct ? ` · +${String(r.pct).replace(".", ",")}%` : ""), r => r.beats) };
       const doc = { k, w, at:new Date().toISOString() }; const r = await HZ.api.saveChampions(k, doc);
       if (!r.error){ S.champs.push({ id:k, ...doc }); saved++; } else break; }
     k = nextMonth(k); }
@@ -1675,7 +1675,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRo
     el("span", { class:"fame-next", text:`Do końca ${["stycznia","lutego","marca","kwietnia","maja","czerwca","lipca","sierpnia","września","października","listopada","grudnia"][Number(HZ.monthKey().slice(5)) - 1]} ${HZ.plural(daysLeft, "został", "zostały", "zostało")} ${daysLeft} ${HZ.plural(daysLeft, "dzień", "dni", "dni")} – walcz o koronę!` }));
   const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
   const liveCard = liveDoc ? HZ.winnersCard({ force:true, live:true, doc:liveDoc, users, title:`Trwa walka: ${mon}` }) : null;
-  if (!months.length) return [hero, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
+  if (!months.length) return [hero, HZ.allTimeBoard(rows, meId, users), liveCard, HZ.clubRecords(rows, users), liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
     el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Galeria uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];
   const kings = HZ.winnersCard({ force:true, users, noClose:true, title: now.id === HZ.prevMonthKey() ? `Obecni królowie – ${HZ.monthName(now.id).split(" ")[0]}` : `Ostatni zwycięzcy – ${HZ.monthName(now.id)}` });
@@ -1692,7 +1692,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRo
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [hero, liveCard, kings, board, timeline];
+  return [hero, HZ.allTimeBoard(rows, meId, users), liveCard, kings, HZ.clubRecords(rows, users), HZ.dynastyCard(users), board, timeline];
 };
 })();
 
@@ -1725,7 +1725,8 @@ HZ.profileSheet = r => {
     el("button", { type:"button", class:"ghost ps-x", "aria-label":"Zamknij", onclick:close, text:"✕" }),
     el("div", { class:"ps-head" }, el("span", { class:"ps-av" }, HZ.avatar(row, "av av-xl"), crowns ? el("span", { class:"ps-crown", "aria-hidden":"true", text:"👑" }) : null),
       el("h2", { text:row.name || "Uczestnik" }),
-      cats.length ? el("span", { class:"ps-title", text:cats.join(" · ") }) : null),
+      cats.length ? el("span", { class:"ps-title", text:cats.join(" · ") }) : null,
+      HZ.dynastyTitles ? HZ.dynastyTitles(row.id).slice(0, 2).map(t => el("span", { class:"ps-title dyn-t", text:t })) : null),
     el("div", { class:"ps-stats" },
       stat(`${crowns}× 👑`, HZ.plural(crowns, "korona", "korony", "koron"), crowns ? "gold" : ""),
       stat(`🔥 ${row.streak || 0}`, `z rzędu · rekord ${row.longest || row.streak || 0}`),
@@ -1738,5 +1739,76 @@ HZ.profileSheet = r => {
     titles.length ? el("div", { class:"ps-sec" }, el("b", { class:"ps-h", text:"Trofea" }), el("div", { class:"stack", style:"gap:4px" }, titles.map(t => el("span", { class:"ps-trophy", text:t })))) : null);
   const wrap = el("div", { class:"psheet-wrap", onclick(e){ if (e.target === wrap) close(); } }, sheet);
   document.body.append(wrap); document.addEventListener("keydown", esc); setTimeout(() => { const b = sheet.querySelector(".ps-x"); if (b) b.focus(); }, 30);
+};
+})();
+
+/* ---------- legends: all-time regularity, club records, dynasties, trophy case ---------- */
+(function(){
+const { el } = HZ, S = HZ.S, CATS = HZ.CHAMP_CATS;
+const prof = (users, x) => ({ role:"button", tabindex:"0", onclick(e){ e.stopPropagation(); HZ.profileSheet({ ...(users[x.id] || {}), ...x }); } });
+const avOf = (users, x, cls = "av") => HZ.avatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, cls);
+/* all-time regularity: the "legend" table, always visible */
+HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
+  const vis = (rows || []).filter(r => !r.hidden && (r.points || 0) > 0).sort((a, b) => (b.points || 0) - (a.points || 0) || (b.workouts || 0) - (a.workouts || 0));
+  if (!vis.length) return null; const lim = opts.limit || 10, place = r => 1 + vis.filter(x => (x.points || 0) > (r.points || 0)).length;
+  const me = meId ? vis.find(r => r.id === meId) : null, list = vis.slice(0, lim);
+  return el("section", { class:"legend-board" + (opts.compact ? " compact" : "") },
+    el("div", { class:"lb-head" }, el("span", { class:"lb-ic", "aria-hidden":"true", text:"🏆" }),
+      el("div", { class:"stack", style:"gap:1px" }, el("b", { class:"lb-title", text:"Regularność wszech czasów" }), el("span", { class:"small", text:"Najważniejsza tabela klubu – liczy się każdy trening od początku i serie 🔥" })),
+      opts.onMore ? el("button", { type:"button", class:"lb-more", onclick:opts.onMore, text:"Galeria ›" }) : null),
+    el("div", { class:"lb-list" }, list.map(r => { const p = place(r);
+      return el("div", { class:"lb-row tap p" + Math.min(p, 4) + (r.id === meId ? " me" : ""), ...prof(users, r) },
+        p <= 3 ? HZ.medal(p, true) : el("span", { class:"lb-pl", text:String(p) }), avOf(users, r, "av av-sm"),
+        el("b", { class:"lb-name", text:r.name || "Uczestnik" }),
+        el("span", { class:"lb-meta small", text:`${r.workouts || 0} tr. · 🔥 ${r.longest || r.streak || 0}` }),
+        el("span", { class:"lb-pts", text:`${r.points || 0}` })); })),
+    me && place(me) > lim ? el("div", { class:"lb-row tap me", ...prof(users, me) }, el("span", { class:"lb-pl", text:String(place(me)) }), avOf(users, me, "av av-sm"), el("b", { class:"lb-name", text:"Ty" }),
+      el("span", { class:"lb-meta small", text:`${me.workouts || 0} tr.` }), el("span", { class:"lb-pts", text:String(me.points || 0) })) : null);
+};
+/* club records (all time) */
+HZ.clubRecords = (rows, users = {}) => {
+  const vis = (rows || []).filter(r => !r.hidden), out = [];
+  const best = (val, ic, title, fmt) => { const top = Math.max(0, ...vis.map(val)); if (!(top > 0)) return; const ws = vis.filter(r => val(r) === top).slice(0, 2); out.push({ ic, title, ws:ws.map(r => ({ id:r.id, name:r.name })), v:fmt(top) }); };
+  best(r => r.longest || r.streak || 0, "🔥", "Najdłuższa seria", n => `${n} ${HZ.plural(n, "trening", "treningi", "treningów")} z rzędu`);
+  best(r => r.workouts || 0, "📅", "Najwięcej treningów", n => `${n} ${HZ.plural(n, "trening", "treningi", "treningów")}`);
+  best(r => (r.sc && r.sc.main) || 0, "💪", "Najwięcej punktów siły", n => `${n} pkt`);
+  best(r => r.prs || 0, "📈", "Najwięcej pobić siebie", n => `${n} ${HZ.plural(n, "pobicie", "pobicia", "pobić")}`);
+  const monthBest = (cat, ic, title, fmt) => { let top = 0, ws = [], when = ""; for (const d of S.champs) for (const x of (d.w || {})[cat] || []){ const n = x.n || parseInt(x.v, 10) || 0; if (n > top){ top = n; ws = [x]; when = d.id; } else if (n === top && n){ ws.push(x); } }
+    if (top > 0) out.push({ ic, title, ws:ws.slice(0, 2), v:`${fmt(top)} – ${HZ.monthName(when)}` }); };
+  monthBest("progress", "🚀", "Najwięcej pobić w miesiącu", n => `${n} ${HZ.plural(n, "pobicie", "pobicia", "pobić")}`);
+  monthBest("points", "⭐", "Najlepszy miesiąc regularności", n => `${n} pkt`);
+  const crowns = {}; for (const d of S.champs) for (const [k] of CATS) for (const x of (d.w || {})[k] || []){ crowns[x.id] = crowns[x.id] || { id:x.id, name:x.name, n:0 }; crowns[x.id].n++; }
+  const cTop = Math.max(0, ...Object.values(crowns).map(c => c.n)); if (cTop > 0) out.push({ ic:"👑", title:"Najwięcej koron", ws:Object.values(crowns).filter(c => c.n === cTop).slice(0, 2), v:`${cTop}× 👑` });
+  if (!out.length) return null;
+  return el("div", { class:"card" }, el("div", { class:"row between" }, el("h3", { text:"📜 Rekordy klubu" }), el("span", { class:"small muted", text:"wszech czasów" })),
+    el("div", { class:"rec-grid" }, out.map(o => el("div", { class:"crec" }, el("span", { class:"crec-ic", "aria-hidden":"true", text:o.ic }),
+      el("div", { class:"stack", style:"gap:2px;min-width:0" }, el("span", { class:"small muted", text:o.title }),
+        el("span", { class:"crec-who" }, o.ws.map(x => el("span", { class:"hof-p tap", ...prof(users, x) }, avOf(users, x, "av av-sm"), el("b", { text:x.name || "" })))),
+        el("b", { class:"crec-v", text:o.v }))))));
+};
+/* dynasties: the same person winning the same table several months in a row */
+HZ.dynasties = () => { const out = [], months = [...S.champs].sort((a, b) => a.id.localeCompare(b.id));
+  for (const [k, ico, label] of CATS){ const runs = {};
+    months.forEach((d, i) => { const ids = ((d.w || {})[k] || []).map(x => x.id); for (const id of Object.keys(runs)) if (!ids.includes(id)){ if (runs[id].len >= 2) out.push({ ...runs[id], cat:k, ico, label, current:false }); delete runs[id]; }
+      for (const x of (d.w || {})[k] || []) runs[x.id] = runs[x.id] ? { ...runs[x.id], len:runs[x.id].len + 1, to:d.id, name:x.name } : { id:x.id, name:x.name, len:1, from:d.id, to:d.id }; });
+    for (const r of Object.values(runs)) if (r.len >= 2) out.push({ ...r, cat:k, ico, label, current: r.to === HZ.prevMonthKey() }); }
+  return out.sort((a, b) => (b.current - a.current) || b.len - a.len); };
+const dynName = d => `Dynastia ${d.cat === "points" ? "regularności" : d.cat === "adj" ? "siły" : "postępu"}`;
+HZ.dynastyTitles = id => HZ.dynasties().filter(d => d.id === id).map(d => `${d.ico} ${dynName(d)} ${"👑".repeat(Math.min(d.len, 5))} (${d.len} mies.${d.current ? ", trwa" : ""})`);
+HZ.dynastyCard = (users = {}) => { const ds = HZ.dynasties(); 
+  return el("div", { class:"card" }, el("div", { class:"row between" }, el("h3", { text:"🏰 Dynastie" }), el("span", { class:"small muted", text:"ta sama korona kilka miesięcy z rzędu" })),
+    ds.length ? el("div", { class:"stack", style:"gap:8px" }, ds.slice(0, 6).map(d => el("div", { class:"dyn tap" + (d.current ? " now" : ""), ...prof(users, d) }, avOf(users, d, "av"),
+      el("div", { class:"stack", style:"gap:1px;min-width:0;flex:1" }, el("b", { text:`${d.name} – ${dynName(d)}` }), el("span", { class:"small muted", text:`${HZ.monthName(d.from)} – ${HZ.monthName(d.to)}${d.current ? " · trwa – kto zrzuci z tronu?" : ""}` })),
+      el("span", { class:"dyn-c", text:"👑".repeat(Math.min(d.len, 5)) })))) :
+      el("p", { class:"small muted", text:"Wygraj tę samą tabelę 2 miesiące z rzędu, a powstanie dynastia 👑👑. Kto pierwszy?" }));
+};
+/* trophy case (client's own "Postępy") */
+HZ.trophyCase = uid => { const cups = []; for (const d of [...S.champs].reverse()) for (const [k, ico, , t] of CATS) if (((d.w || {})[k] || []).some(x => x.id === uid)) cups.push({ ico, t, m:d.id, v:(((d.w || {})[k] || []).find(x => x.id === uid) || {}).v });
+  const dyn = HZ.dynastyTitles(uid);
+  return el("div", { class:"card trophies" }, el("div", { class:"row between" }, el("h3", { text:"🏆 Gablota trofeów" }), el("span", { class:"small muted", text: cups.length ? `${cups.length} ${HZ.plural(cups.length, "korona", "korony", "koron")}` : "" })),
+    dyn.length ? el("div", { class:"stack", style:"gap:4px" }, dyn.map(t => el("span", { class:"ps-title", text:t }))) : null,
+    cups.length ? el("div", { class:"shelf" }, cups.map(c => el("div", { class:"cup" }, el("span", { class:"cup-ic", "aria-hidden":"true", text:"🏆" }), el("span", { class:"cup-cat", text:c.ico }),
+      el("b", { text:c.t }), el("span", { class:"small muted", text:HZ.monthName(c.m) }), c.v ? el("span", { class:"small", text:c.v }) : null))) :
+      el("div", { class:"shelf empty" }, el("span", { class:"cup ghost-cup", "aria-hidden":"true", text:"🏆" }), el("span", { class:"small muted", text:"Twoja gablota czeka na pierwszą koronę. Wygraj miesiąc w regularności, sile albo postępie!" })));
 };
 })();

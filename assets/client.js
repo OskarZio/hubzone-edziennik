@@ -163,7 +163,8 @@ function rankingTab(){
   const inRank = C.rankRows.some(r => r.id === C.session.user.id);
   const nudge = lack.length && inRank ? el("div", { class:"notice warn small", role:"status" }, el("b", { text:"Twój wynik siły jest szacunkowy (*). " }), `Uzupełnij ${lack.map(x => x === "płci" ? "płeć" : "masę ciała").join(" i ")} – wtedy rywalizujesz na równych zasadach. `,
     el("button", { type:"button", class:"link", onclick(){ HZ.rankMonth("adj"); render(); setTimeout(() => { const n = document.getElementById("acc-bw"); if (n) n.scrollIntoView({ block:"center" }); }, 60); }, text:"Uzupełnij teraz" })) : null;
-  return [nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id) }),
+  const um = Object.fromEntries(C.rankRows.map(u => [u.id, u]));
+  return [nudge, HZ.allTimeBoard(C.rankRows, C.session.user.id, um, { limit:5, compact:true, onMore(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }), ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id) }),
     S.champs.length ? el("button", { class:"fame-link", onclick(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Galeria sław – zwycięzcy miesięcy" }), el("span", { text:"›" })) : null];
 }
 function body(){
@@ -172,6 +173,7 @@ function body(){
   if (C.tab === "progress") return [
     HZ.feat("goals") ? HZ.goalsCard(C.profile.goals, C.logs, saveGoals, { rerender:render, title:"Twoje cele" }) : null,
     HZ.recordsCard(C.records),
+    S.config.rankingEnabled && C.profile.consent && C.profile.consent.ranking ? HZ.trophyCase(C.session.user.id) : null,
     HZ.feat("badges") ? HZ.badgesCard(C.logs) : null,
     commentsCard(),
     ...(C.logs.length ? [document.documentElement.classList.contains("ux-simple") ? null : HZ.progressLegend(), HZ.personalStats(C.logs, "Twoje statystyki", C.appr), ...HZ.progressView(C.logs, "Twoje postępy", "me", render)] : HZ.progressView(C.logs, "Twoje postępy", "me", render))];
