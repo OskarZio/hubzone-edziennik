@@ -1105,8 +1105,8 @@ const BOARDS = [
   { key:"rel", label:"Siła", desc:"Punkty siły = podniesiony ciężar × współczynnik masy ciała i płci (IPF GL, jak w trójboju) × mnożnik wieku. Przy podciąganiu i dipach liczy się masa ciała + dociążenie (na gumie: minus pomoc gumy). Dzięki temu lżejsi, cięższi, kobiety, mężczyźni i starsi rywalizują na równych zasadach. „Razem” to suma z bojów głównych, więc wygrywa najbardziej wszechstronny. Wagę, wiek i płeć widzi tylko zawodnik i trener." },
   { key:"progress", label:"Postęp", desc:"Punkt za każde pobicie samego siebie w boju głównym: większy ciężar (albo słabsza guma) niż kiedykolwiek wcześniej albo więcej powtórzeń na swoim najwyższym ciężarze. Wielkość skoku nie ma znaczenia – +2,5 kg liczy się tak samo jak +10 kg – więc wygrywa ten, kto najczęściej robi krok do przodu, a nie ten, kto zaczynał najniżej. Przy remisie decyduje procent wzrostu siły (pokazany obok). Pierwszy trening z ćwiczeniem to punkt wyjścia. Miesięczny: pobicia z tego miesiąca. Duże skoki liczą się po zatwierdzeniu przez trenera." }
 ];
-let rankSort = "points", relEx = null, rankPeriod = "month";
-HZ.rankMonth = (key = "points") => { rankPeriod = "month"; rankSort = key; if (key === "adj") relEx = "main"; };
+let rankSort = "points", relEx = null; const rankPeriod = "month";   // the ranking is monthly only; all-time lives in the Galeria sław
+HZ.rankMonth = (key = "points") => { rankSort = key; if (key === "adj") relEx = "main"; };
 const MONTH_KEYS = ["points", "workouts", "progress", "prs"];
 /* motivating line for the participant (monthly general board) */
 HZ.myRankMessage = (rows, meId) => {
@@ -1229,8 +1229,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
     [...(mainIds.size ? [["main", "Razem"]] : []), ...tabIds.map(id => [id, HZ.exById(id).name])].map(([id, t]) => el("button", { type:"button", "data-ex":id, "aria-pressed":String(relEx === id),
       onclick(){ relEx = id; rerender(); }, text:t }))) : null;
   return [opts.message ? HZ.motivationBox(opts.message) : null, el("div", { class:"card" },
-      strengthView ? null : el("div", { class:"modes", role:"group", "aria-label":"Okres" },
-        [["month", "📅 Miesięczny"], ["all", "♾️ Ogólny"]].map(([k, t]) => el("button", { type:"button", "aria-pressed":String(rankPeriod === k), onclick(){ rankPeriod = k; rerender(); }, text:t }))),
+      strengthView ? null : el("span", { class:"small muted", text:`📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Wyniki wszech czasów znajdziesz w Galerii sław.` }),
       el("div", { class:"modes big", role:"group", "aria-label":"Rodzaj rankingu" },
         BOARDS.map(b => el("button", { type:"button", "aria-pressed":String(rankSort === b.key || (b.key === "rel" && (rankSort === "kg" || rankSort === "adj"))), onclick(){ rankSort = b.key === "rel" ? "adj" : b.key; rerender(); }, text:b.label }))),
       el("p", { class:"small muted", text: board ? board.desc + (rankSort === "kg" ? " Teraz posortowane po samym ciężarze." : "") : `Posortowano według: ${col[1]}. Kliknij nagłówek tabeli, aby zmienić.` }),

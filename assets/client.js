@@ -174,7 +174,6 @@ function body(){
     HZ.feat("goals") ? HZ.goalsCard(C.profile.goals, C.logs, saveGoals, { rerender:render, title:"Twoje cele" }) : null,
     HZ.recordsCard(C.records),
     S.config.rankingEnabled && C.profile.consent && C.profile.consent.ranking ? HZ.trophyCase(C.session.user.id) : null,
-    HZ.feat("badges") ? HZ.badgesCard(C.logs) : null,
     commentsCard(),
     ...(C.logs.length ? [document.documentElement.classList.contains("ux-simple") ? null : HZ.progressLegend(), HZ.personalStats(C.logs, "Twoje statystyki", C.appr), ...HZ.progressView(C.logs, "Twoje postępy", "me", render)] : HZ.progressView(C.logs, "Twoje postępy", "me", render))];
   if (C.tab === "own" && S.config.ownEnabled) return ownView();

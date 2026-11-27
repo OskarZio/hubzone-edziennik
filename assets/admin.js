@@ -817,7 +817,6 @@ function featCard(){
       sel("rir", "RIR (zapas powtórzeń)", "Bez RIR podpowiedzi opierają się na zrobionych powtórzeniach."),
       sel("acc", "Akcesoria (stacje)", "Wyłączone: klient widzi tylko trening główny. Akcesoria zostają w planie."),
       sel("pain", "„Czy coś bolało?” (beta)", "Po wpisaniu klient dostaje radę: zmniejsz ciężar albo zapytaj trenera.")),
-    chk("badges", "Odznaki", "w zakładce Postępy: za liczbę treningów, obecność z rzędu, pierwszy rekord, serię bez gumy."),
     chk("goals", "Cele", "klient (i Ty w karcie klienta) ustawia cel, np. podciąganie bez gumy albo 60 kg, i widzi pasek postępu."),
     chk("signups", "Zapisy na zajęcia z limitem miejsc", "w treningu ustawiasz limit miejsc, a klienci zapisują się na najbliższe zajęcia."),
     chk("timer", "Stoper przerwy", "przycisk „⏱ Przerwa” przy każdym ćwiczeniu: odlicza przerwę między seriami i daje sygnał na koniec."),
