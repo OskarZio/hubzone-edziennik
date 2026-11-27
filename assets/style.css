@@ -699,3 +699,18 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area
 .auth-wait{display:flex;flex-direction:column;align-items:center;gap:12px;padding:64px 0}
 .spin{width:30px;height:30px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:hz-spin .8s linear infinite}
 @keyframes hz-spin{to{transform:rotate(360deg)}}
+/* ---------- timed sets (seconds instead of reps) ---------- */
+:root{--sec:#1971C2;--sec-soft:#E7F1FB}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){--sec:#74C0FC;--sec-soft:rgba(116,192,252,.14)} }
+:root[data-theme="dark"]{--sec:#74C0FC;--sec-soft:rgba(116,192,252,.14)}
+input.secs{color:var(--sec);background:var(--sec-soft);border-color:color-mix(in srgb,var(--sec) 45%,var(--line))}
+input.secs::placeholder{color:color-mix(in srgb,var(--sec) 60%,transparent)}
+input.secs:focus{border-color:var(--sec);box-shadow:0 0 0 3px color-mix(in srgb,var(--sec) 22%,transparent)}
+.set.head .sec-h{color:var(--sec);font-weight:700}
+.unit-row{justify-content:space-between;align-items:center;flex-wrap:nowrap;gap:6px}
+.unit-sw{gap:2px;padding:2px;border-radius:999px}
+.unit-sw button{min-height:0;padding:2px 9px;font-size:.72rem;border-radius:999px}
+.unit-sw button[aria-pressed="true"]:last-child{background:var(--sec);color:#fff}
+.unit-row{justify-content:flex-start;gap:8px;margin:2px 0 -2px}
+.unit-sw button{padding:4px 12px;font-size:.78rem}
+.sec-lbl{color:var(--sec);font-weight:700}

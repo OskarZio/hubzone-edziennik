@@ -27,8 +27,8 @@ const pushDraft = (() => { let t, last = ""; return () => { clearTimeout(t); t =
 const painOf = d => HZ.feat("pain", C.profile) && d && d.painOn && (d.pain || "").trim() ? d.pain.trim().slice(0, 200) : null;
 const rirOn = () => HZ.feat("rir", C.profile);
 const custom = () => !!(S.config.features && S.config.features.custom);
-const tipFor = (w, st, exBase, mode) => HZ.trainerTip(C.plan, C.logs, exBase.id, mode)
-  || HZ.suggest(HZ.dropRejected(C.logs, C.appr), exBase.id, mode, custom() ? HZ.progEx(exBase, C.profile.progression) : exBase, w.id, rirOn() ? HZ.targetRir(w, st) : null, HZ.stRange(st));
+const tipFor = (w, st, exBase, mode) => HZ.secify(HZ.trainerTip(C.plan, C.logs, exBase.id, mode)
+  || HZ.suggest(HZ.dropRejected(C.logs, C.appr), exBase.id, mode, custom() ? HZ.progEx(exBase, C.profile.progression) : exBase, w.id, rirOn() ? HZ.targetRir(w, st) : null, HZ.stRange(st)), HZ.isSec(st));
 const isLocked = w => !!(S.config.features && S.config.features.requireStart) && w.open !== true;   // trainer's account too (results for clients go through the panel)
 
 async function loadAll(){
@@ -385,14 +385,15 @@ function stationCard(w, st, exBase, label, d, isSuper){
     HZ.modeToggle(mode, m => { d.mode[st.id] = m; d.st[st.id] = freshSets(w, st, exBase, m); saveDrafts(); render(); }, exBase),
     HZ.tipBox(sg, load => { HZ.applyLoad(ex, sets, load); saveDrafts(); render(); }, curLoad),
     isMain && (mode === "kg" || mode === "band") && sets.some(s => s.warmup) ? HZ.targetBox(ex, sets, () => { saveDrafts(); render(); }, `w${w.id}-${st.id}`, auto) : null,
-    HZ.setsEditor(ex, sets, `w${w.id}-${st.id}`, structural => { saveDrafts(); if (structural) render(); else updateState(); }, { repsHint:sg.reps, noWarmup:!isMain, noRir:!rirOn() }),
+    HZ.setsEditor(ex, sets, `w${w.id}-${st.id}`, structural => { saveDrafts(); if (structural) render(); else updateState(); }, { repsHint:sg.reps, noWarmup:!isMain, noRir:!rirOn(), unit:st.unit }),
     (() => { const stt = stationState(w, st, d); const name = label.split(" · ")[0];
       return el("div", { class:"stsave" }, el("span", { class:"state " + stt.kind, "data-state":st.id, text:stt.text }),
         el("button", { class: stt.kind === "ok" ? "" : "primary", onclick(ev){ saveProgress(w, d, ev.currentTarget, name); }, text: `Zapisz ${isMain ? "bój" : "stację"}` })); })());
 }
 /* "last time" right above the sets, so nobody has to look it up */
 function lastLine(w, ex, mode){ const h = HZ.history(C.logs, ex.id, w.id, mode)[0]; if (!h) return null;
-  const t = h.entry.sets.map(s => mode === "band" ? `${s.load === "none" ? "bez gumy" : HZ.bandName(s.load)}×${s.reps ?? "–"}` : mode === "kg" ? `${typeof s.load === "number" ? HZ.fmtKg(s.load) : s.load === 0 ? "0" : "–"}×${s.reps ?? "–"}` : `${s.reps ?? "–"}`).join(" · ");
+  const u = HZ.isSec(h.entry) ? " s" : "";
+  const t = h.entry.sets.map(s => (mode === "band" ? `${s.load === "none" ? "bez gumy" : HZ.bandName(s.load)}×${s.reps ?? "–"}` : mode === "kg" ? `${typeof s.load === "number" ? HZ.fmtKg(s.load) : s.load === 0 ? "0" : "–"}×${s.reps ?? "–"}` : `${s.reps ?? "–"}`) + (s.reps != null ? u : "")).join(" · ");
   return el("div", { class:"lastline small" }, el("span", { class:"muted", text:`Ostatnio (${HZ.fmtDate(h.log.date)}): ` }), el("b", { text:t })); }
 function cleanSets(sets){ return sets.filter(s => s.reps != null).map(s => ({ load: s.load === "" ? null : s.load ?? null, reps:s.reps, rir: s.warmup ? null : (s.rir ?? null), ...(s.warmup ? { warmup:true } : {}) })); }
 /* entries of the whole workout from the draft (stations with at least one set filled in) */
@@ -400,7 +401,7 @@ function buildEntries(w, d){
   const entries = [];
   for (const st of (w.stations || [])){ const ex = HZ.exById(st.exId); if (!ex) continue;
     const sets = cleanSets(d.st[st.id] || []);
-    if (sets.length) entries.push({ stationId:st.id, exId:ex.id, exName:ex.name, type:(d.mode && d.mode[st.id]) || ex.type, ...(HZ.targetRir(w, st) != null ? { targetRir:HZ.targetRir(w, st) } : {}), targetSets:st.sets || sets.filter(x => !x.warmup).length, targetReps:st.repsMax || st.reps || 0, ...(HZ.stRange(st) ? { repsMin:st.reps } : {}), sets }); }
+    if (sets.length) entries.push({ stationId:st.id, exId:ex.id, exName:ex.name, type:(d.mode && d.mode[st.id]) || ex.type, ...(HZ.targetRir(w, st) != null ? { targetRir:HZ.targetRir(w, st) } : {}), targetSets:st.sets || sets.filter(x => !x.warmup).length, targetReps:st.repsMax || st.reps || 0, ...(HZ.stRange(st) ? { repsMin:st.reps } : {}), ...(HZ.isSec(st) ? { unit:"s" } : {}), sets }); }
   return entries;
 }
 function stationState(w, st, d){

@@ -436,7 +436,11 @@ HZ.incRange = ex => {
 HZ.parseReps = v => { const m = String(v ?? "").match(/(\d+)\s*(?:[-–—]|do|\.\.)\s*(\d+)/); if (m){ const a = +m[1], b = +m[2]; return { reps:Math.min(a, b), repsMax: a === b ? null : Math.max(a, b) }; }
   const n = Math.round(HZ.parseNum(v) || 0); return { reps:n, repsMax:null }; };
 HZ.stRange = st => st && st.repsMax > st.reps ? { lo:st.reps, hi:st.repsMax } : null;
-HZ.repsTxt = st => st ? (HZ.stRange(st) ? `${st.reps}–${st.repsMax}` : String(st.reps || "?")) : "?";
+HZ.isSec = x => !!x && x.unit === "s";   // station / entry measured in seconds (e.g. plank, hollow hold, handstand)
+HZ.repsTxt = st => st ? (HZ.stRange(st) ? `${st.reps}–${st.repsMax}` : String(st.reps || "?")) + (HZ.isSec(st) ? " s" : "") : "?";
+/* suggestion texts talk about reps; for a timed station say seconds */
+HZ.secify = (sg, on) => { if (!on || !sg) return sg; const f = t => typeof t === "string" ? t.replace(/,? z zapasem \d+[–-]\d+ powtórze(?:ń|nia)/g, "").replace(/(\d+(?:[–-]\d+)?) ?powt(?:órzeń|órzenia|órzenie)?\.?/g, "$1 s").replace(/powtórze(?:nie|nia|ń)/g, "sekund").replace(/powt\./g, "s") : t;
+  return { ...sg, title:f(sg.title), text:f(sg.text), reps: sg.reps }; };
 const repRange = (a, b) => { a = Math.max(1, a); b = Math.max(1, b); return a === b ? String(a) : `${a}–${b}`; };
 /* targetRir: trainer's planned RIR for today (optional). Lower than last time's reserve → heavier, higher → hold or lighter. */
 HZ.suggest = (logs, exId, type, ex, excludeWorkoutId, targetRir = null, range = null) => {
@@ -451,7 +455,8 @@ HZ.suggest = (logs, exId, type, ex, excludeWorkoutId, targetRir = null, range = 
   const workDone = entry.sets.filter(s => !s.warmup && s.reps != null), lowReps = workDone.length ? Math.min(...workDone.map(s => s.reps)) : 0;
   if (R) hit = workDone.length >= (entry.targetSets || workDone.length) && lowReps >= R.hi;   // top of the range in every set → time to add weight
   if (log.pain) return { kind:"down", title:"Ostatnio coś bolało", text:`Po treningu ${fmtDate(log.date)} zgłoszono: „${log.pain}”. Zmniejsz ciężar albo zapytaj trenera, zanim dołożysz.`, next:load, base: type === "kg" ? (load || 0) : null };
-  const setTxt = entry.sets.map(s => type === "kg" ? `${fmtKg(s.load)}×${s.reps ?? "–"}` : type === "band" ? `${bandName(s.load)}×${s.reps ?? "–"}` : `${s.reps ?? "–"}`).join(" · ");
+  const u = HZ.isSec(entry) ? " s" : "";
+  const setTxt = entry.sets.map(s => type === "kg" ? `${fmtKg(s.load)}×${s.reps ?? "–"}${u}` : type === "band" ? `${bandName(s.load)}×${s.reps ?? "–"}${u}` : `${s.reps ?? "–"}${u}`).join(" · ");
   const last = `Ostatnio (${fmtDate(log.date)}): ${setTxt}` + (minRir != null ? `, najniższy RIR ${minRir}` : "");
   const tiredNote = log.fatigue != null && log.fatigue >= 9 ? ` Zmęczenie było wtedy wysokie (${log.fatigue}/10), więc dołóż tylko, jeśli dziś czujesz się lepiej.` : "";
   const [lo, hi] = HZ.incRange(ex);
@@ -500,8 +505,8 @@ HZ.suggest = (logs, exId, type, ex, excludeWorkoutId, targetRir = null, range = 
     if (type === "band"){ const i = load === "none" ? bands.length : bandIdx(load); const nx = i > 0 ? bands[i-1].id : load;
       return { kind:"down", title: nx === load ? "Zostań przy tej gumie" : `Mocniejsza guma → ${HZ.bandFull(nx)}`, text:last + ". Dwa treningi z rzędu bez poprawy na tym ciężarze.", next:nx }; }
   }
-  if (R){ const nx = Math.min(R.hi, Math.max(R.lo, lowReps + 1));
-    return { kind:"hold", title:`Zostań przy: ${fmtLoad(type, load)}, cel ${nx} powt.`, text:last + `. Zakres ${R.lo}–${R.hi}: co trening +1 powtórzenie (${R.lo} → ${R.hi}), a gdy zrobisz ${R.hi} we wszystkich seriach – dokładasz i wracasz do ${R.lo}.` + goal, next:load, reps:String(nx), base: type === "kg" ? (load || 0) : null }; }
+  if (R){ const sec = HZ.isSec(entry), step = sec ? 5 : 1, nx = Math.min(R.hi, Math.max(R.lo, lowReps + step));   // timed: +5 s per session
+    return { kind:"hold", title:`Zostań przy: ${fmtLoad(type, load)}, cel ${nx} powt.`, text:last + `. Zakres ${R.lo}–${R.hi}: co trening +${step} ${sec ? "s" : "powtórzenie"} (${R.lo} → ${R.hi}), a gdy zrobisz ${R.hi} we wszystkich seriach – dokładasz i wracasz do ${R.lo}.` + goal, next:load, reps:String(nx), base: type === "kg" ? (load || 0) : null }; }
   const T2 = entry.targetReps || 5, low = Math.min(...entry.sets.map(x => x.reps || 0));
   return { kind:"hold", title:`Zostań przy: ${fmtLoad(type, load)} i dołóż powtórzenie`, text:last + `. Cel to ${T2} powt. w każdej serii – dziś spróbuj o 1 więcej (${Math.min(T2, low + 1)}).` + goal, next:load, reps:String(Math.min(T2, low + 1)), base: type === "kg" ? (load || 0) : null };
 };
@@ -606,7 +611,7 @@ HZ.rirPicker = (val, onVal, id) => {
 HZ.rirSelect = (val, onVal, id) => el("select", { id, "aria-label":"Zapas powtórzeń (RIR)", value: val == null ? "" : String(val), onchange(e){ onVal(e.target.value === "" ? null : Number(e.target.value)); } },
   el("option", { value:"", text:"–" }), [0,1,2,3,4,5].map(n => el("option", { value:String(n), text: n === 5 ? "5+" : String(n) })));
 HZ.setsEditor = (ex, sets, keyPrefix, onChange, opts = {}) => {
-  const head = el("div", { class:"set head" }, el("span", { text:"#" }), el("span", { text: ex.type === "band" ? "Guma" : ex.type === "bw" ? "Dociąż." : "Ciężar" }), el("span", { text:"Powt." }));
+  const head = el("div", { class:"set head" }, el("span", { text:"#" }), el("span", { text: ex.type === "band" ? "Guma" : ex.type === "bw" ? "Dociąż." : "Ciężar" }), el("span", { class: opts.unit === "s" ? "sec-h" : null, text: opts.unit === "s" ? "Sekundy" : "Powt." }));
   let wn = 0, rn = 0;
   const warmIdx = i => sets.slice(0, i).filter(x => x.warmup).length;
   const rows = sets.map((s, i) => {
@@ -626,7 +631,9 @@ HZ.setsEditor = (ex, sets, keyPrefix, onChange, opts = {}) => {
           : mixable ? el("div", { class:"kgwrap" }, HZ.loadInput(onBand ? { ...ex, type:"band" } : ex, s.load, onLoad, `${keyPrefix}-l${i}`),
               el("button", { type:"button", class:"nokg-btn", title: onBand ? "Zmień na ciężar" : "Zmień na gumę", onclick(){ s.load = onBand ? null : S.config.bands[0].id; s.manual = true; onChange(true); }, text: onBand ? "kg" : "guma" }))
           : HZ.loadInput(ex, s.load, onLoad, `${keyPrefix}-l${i}`)),
-      el("input", { id:`${keyPrefix}-r${i}`, inputmode:"numeric", placeholder: s.warmup ? HZ.WARM_REPS(warmIdx(i), sets.filter(x => x.warmup).length, ex.type, ex) : (opts.repsHint || "–"), "aria-label":"Powtórzenia", value: s.reps == null ? "" : String(s.reps),
+      el("input", { id:`${keyPrefix}-r${i}`, inputmode:"numeric", class: opts.unit === "s" ? "secs" : null,
+        placeholder: opts.unit === "s" ? (!s.warmup && opts.repsHint ? `${opts.repsHint} s` : "s") : s.warmup ? HZ.WARM_REPS(warmIdx(i), sets.filter(x => x.warmup).length, ex.type, ex) : (opts.repsHint || "–"),
+        "aria-label": opts.unit === "s" ? "Sekundy" : "Powtórzenia", value: s.reps == null ? "" : String(s.reps),
         oninput(e){ const n = HZ.parseNum(e.target.value); s.reps = n == null ? null : Math.round(n); onChange(false); } }),
       s.warmup ? (warmIdx(i) === 0 && (ex.type === "band" ? ex.warmLabelBand : ex.warmLabel) && s.load !== HZ.SCAP ? el("span", { class:"wnote", text:HZ.warmText(ex) }) : null) : (opts.noRir ? null : HZ.rirPicker(s.rir, v => { s.rir = v; onChange(false); }, `${keyPrefix}-i${i}`)));
   });
@@ -770,7 +777,7 @@ HZ.refreshWarmups = (ex, sets) => {
 HZ.buildSets = (ex, nWarm, nWork, next) => [
   ...HZ.warmupLoads(ex, nWarm, next).map(load => ({ load, reps:null, rir:null, warmup:true })),
   ...Array.from({ length:nWork }, () => ({ load: ex.type === "band" ? (next || "") : (next ?? null), reps:null, rir:null })) ];
-HZ.setText = (e, s) => s.load === HZ.SCAP ? "aktywacja×" + s.reps : (e.type === "band" || (typeof s.load === "string" && s.load !== "none") ? HZ.bandName(s.load) : e.type === "kg" ? (s.load === 0 ? "bez ciężaru" : HZ.fmtKg(s.load)) : (s.load ? "+" + HZ.fmtKg(s.load) : "MC")) + "×" + s.reps;
+HZ.setText = (e, s) => HZ.isSec(e) && (s.load == null || s.load === "") && s.reps != null ? `${s.reps} s` : (s.load === HZ.SCAP ? "aktywacja×" + s.reps : (e.type === "band" || (typeof s.load === "string" && s.load !== "none") ? HZ.bandName(s.load) : e.type === "kg" ? (s.load === 0 ? "bez ciężaru" : HZ.fmtKg(s.load)) : (s.load ? "+" + HZ.fmtKg(s.load) : "MC")) + "×" + s.reps) + (HZ.isSec(e) && s.reps != null ? " s" : "");
 HZ.setsText = (e, withRir = true) => {
   const warm = HZ.warmSets(e), work = (e.sets || []).filter(s => !s.warmup);
   const w = warm.length ? "wstępne: " + warm.map(s => HZ.setText(e, s)).join(", ") + " | " : "";

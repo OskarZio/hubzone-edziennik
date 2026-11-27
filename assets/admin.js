@@ -317,10 +317,14 @@ function workoutEditor(){
             el("button", { class:"ghost", "aria-label":"W górę", disabled:j === 0, onclick(){ swap(items[j-1]); }, text:"↑" }),
             el("button", { class:"ghost", "aria-label":"W dół", disabled:j === items.length - 1, onclick(){ swap(items[j+1]); }, text:"↓" }),
             el("button", { class:"ghost", "aria-label":"Usuń", onclick(){ w.stations.splice(gi, 1); render(); }, text:"✕" })),
+          el("div", { class:"row unit-row" }, el("span", { class:"small muted", text:"Klient wpisuje:" }),
+            el("span", { class:"modes unit-sw", role:"group", "aria-label":"Klient wpisuje" }, [["r", "powtórzenia"], ["s", "sekundy"]].map(([u, t]) => el("button", { type:"button", "aria-pressed":String((HZ.isSec(s) ? "s" : "r") === u),
+              title: u === "s" ? "Np. deska, zwis, stanie na rękach" : "Liczba powtórzeń w serii", onclick(){ if (u === "s") s.unit = "s"; else delete s.unit; render(); }, text:t })))),
           el("div", { class:"grid3" },
             sec.key !== "main" ? null : el("label", { class:"f" }, "Serie wstępne", el("input", { id:`st-wu-${s.id}`, inputmode:"numeric", placeholder:"0", value: s.warmup ? String(s.warmup) : "", oninput(e){ s.warmup = Math.min(6, Math.max(0, Math.round(HZ.parseNum(e.target.value) || 0))); } })),
             el("label", { class:"f" }, "Serie robocze", el("input", { id:`st-s-${s.id}`, inputmode:"numeric", value:String(s.sets || ""), oninput(e){ s.sets = Math.round(HZ.parseNum(e.target.value) || 0); } })),
-            el("label", { class:"f" }, "Powtórzenia", el("input", { id:`st-r-${s.id}`, inputmode:"text", value: HZ.stRange(s) ? `${s.reps}-${s.repsMax}` : String(s.reps || ""), placeholder:"5 albo 6-8", oninput(e){ const r = HZ.parseReps(e.target.value); s.reps = r.reps; s.repsMax = r.repsMax; } })),
+            el("div", { class:"f" }, el("span", { class: HZ.isSec(s) ? "sec-lbl" : null, text: HZ.isSec(s) ? "Sekundy" : "Powtórzenia" }),
+              el("input", { id:`st-r-${s.id}`, inputmode:"text", class: HZ.isSec(s) ? "secs" : null, value: HZ.stRange(s) ? `${s.reps}-${s.repsMax}` : String(s.reps || ""), placeholder: HZ.isSec(s) ? "np. 30 albo 20-40 (s)" : "5 albo 6-8", oninput(e){ const r = HZ.parseReps(e.target.value); s.reps = r.reps; s.repsMax = r.repsMax; } })),
             el("label", { class:"f" }, "RIR", el("select", { id:`st-rir-${s.id}`, value: s.rir != null ? String(s.rir) : "", onchange(e){ s.rir = e.target.value === "" ? null : Number(e.target.value); } },
               el("option", { value:"", text: w.rir != null ? `jak trening (${w.rir})` : "–" }), [0,1,2,3,4].map(n => el("option", { value:String(n), text:String(n) })))),
             el("label", { class:"f" }, sec.key === "main" ? "Czas" : "Czas na stacji", el("input", { id:`st-w-${s.id}`, maxlength:"30", value:s.work || "", placeholder:"np. 8 min", oninput(e){ s.work = e.target.value; } })),
@@ -336,7 +340,7 @@ function workoutEditor(){
       el("button", { class:"primary", async onclick(ev){
         if (!w.date){ toast("Wybierz datę."); return; } if (!w.stations.length){ toast("Dodaj przynajmniej jeden bój albo stację."); return; }
         const row = { ...(w.group ? { group:w.group } : {}), ...(w.open != null ? { open:w.open } : {}), ...(w.openedAt ? { openedAt:w.openedAt } : {}), ...(w.closedAt ? { closedAt:w.closedAt } : {}), id:w.id || HZ.uuid(), date:w.date, ...(Number(w.limit) > 0 ? { limit:Math.min(200, Math.round(Number(w.limit))) } : {}), title:(w.title || "").trim(), note:(w.note || "").trim(), rir: w.rir ?? null,
-          stations:w.stations.filter(s => s.exId).map(s => ({ id:s.id, section:HZ.secOf(s), superset: HZ.secOf(s) !== "main" && !!s.superset, exId:s.exId, warmup: HZ.secOf(s) === "main" ? (s.warmup || 0) : 0, sets:s.sets || 3, reps:s.reps || 5, ...(HZ.stRange(s) ? { repsMax:s.repsMax } : {}), rir: s.rir ?? null, work:(s.work||"").trim(), rest:(s.rest||"").trim(), note:(s.note||"").trim() })) };
+          stations:w.stations.filter(s => s.exId).map(s => ({ id:s.id, section:HZ.secOf(s), superset: HZ.secOf(s) !== "main" && !!s.superset, exId:s.exId, warmup: HZ.secOf(s) === "main" ? (s.warmup || 0) : 0, sets:s.sets || 3, reps:s.reps || 5, ...(HZ.stRange(s) ? { repsMax:s.repsMax } : {}), ...(HZ.isSec(s) ? { unit:"s" } : {}), rir: s.rir ?? null, work:(s.work||"").trim(), rest:(s.rest||"").trim(), note:(s.note||"").trim() })) };
         ev.currentTarget.disabled = true;
         const { data, error } = await HZ.api.saveWorkout(row);
         if (error){ toast(HZ.dbError(error)); render(); return; }
@@ -497,7 +501,7 @@ function resultsView(){
     client.manual ? el("span", { class:"chip", style:"align-self:flex-start", text:"bez konta · wpisuje trener" }) : null,
     log && log.pain ? el("span", { class:"chip bad", style:"align-self:flex-start;white-space:normal", text:"Ból: " + log.pain }) : null,
     log ? el("div", { class:"list" }, (log.entries || []).map(e => el("div", { class:"stack", style:"gap:4px" },
-        el("span", { style:"font-weight:600", text:`${e.exName} · cel ${e.targetSets}×${e.repsMin ? e.repsMin + "–" : ""}${e.targetReps}` }),
+        el("span", { style:"font-weight:600", text:`${e.exName} · cel ${e.targetSets}×${e.repsMin ? e.repsMin + "–" : ""}${e.targetReps}${HZ.isSec(e) ? " s" : ""}` }),
         el("span", { class:"num", style:"font-size:1.05rem", text:HZ.setsText(e) }),
         techPick(log, client, wid, e))))
       : newer ? null : el("span", { class:"muted small", text:"Brak wpisu z tego treningu." }),
@@ -559,7 +563,7 @@ async function openEntry(client, wid){
   A.entry = { client, w, d, logs }; render(); window.scrollTo(0, 0);
 }
 function entrySets(w, st, ex, mode, logs){
-  const sg = HZ.suggest(HZ.dropRejected(logs, A.appr || {}), ex.id, mode, ex, w.id, HZ.targetRir(w, st), HZ.stRange(st));
+  const sg = HZ.secify(HZ.suggest(HZ.dropRejected(logs, A.appr || {}), ex.id, mode, ex, w.id, HZ.targetRir(w, st), HZ.stRange(st)), HZ.isSec(st));
   return HZ.buildSets({ ...ex, type:mode }, HZ.secOf(st) === "main" ? (st.warmup || 0) : 0, st.sets || 3, sg.next ?? null);
 }
 function entryView(){
@@ -586,7 +590,7 @@ function entryView(){
         HZ.modeToggle(mode, m => { d.mode[st.id] = m; d.st[st.id] = entrySets(w, st, exBase, m, logs); render(); }, exBase),
         HZ.tipBox(sg, load => { HZ.applyLoad(ex, sets, load); render(); }, (sets.find(s => !s.warmup) || {}).load),
         isMain && (mode === "kg" || mode === "band") && sets.some(s => s.warmup) ? HZ.targetBox(ex, sets, render, `en-${st.id}`) : null,
-        HZ.setsEditor(ex, sets, `en-${st.id}`, structural => { if (structural) render(); }, { repsHint:sg.reps, noWarmup:!isMain, noRir:(S.config.features || {}).rir === "off" })));
+        HZ.setsEditor(ex, sets, `en-${st.id}`, structural => { if (structural) render(); }, { repsHint:sg.reps, noWarmup:!isMain, noRir:(S.config.features || {}).rir === "off", unit:st.unit })));
     }
   }
   out.push(el("div", { class:"card" }, el("h3", { text:"Zmęczenie po treningu" }),
@@ -603,7 +607,7 @@ async function saveEntry(btn){
     const sets = (d.st[st.id] || []).filter(s => s.reps != null).map(s => ({ load: s.load === "" ? null : s.load ?? null, reps:s.reps, rir: s.warmup ? null : (s.rir ?? null), ...(s.warmup ? { warmup:true } : {}) }));
     const tRir = HZ.targetRir(w, st);
     if (sets.length) entries.push({ stationId:st.id, exId:ex.id, exName:ex.name, type:d.mode[st.id] || ex.type, ...(tRir != null ? { targetRir:tRir } : {}),
-      targetSets:st.sets || sets.filter(x => !x.warmup).length, targetReps:st.repsMax || st.reps || 0, ...(HZ.stRange(st) ? { repsMin:st.reps } : {}), sets }); }
+      targetSets:st.sets || sets.filter(x => !x.warmup).length, targetReps:st.repsMax || st.reps || 0, ...(HZ.stRange(st) ? { repsMin:st.reps } : {}), ...(HZ.isSec(st) ? { unit:"s" } : {}), sets }); }
   if (!entries.length){ toast("Wpisz powtórzenia przynajmniej w jednej serii."); return; }
   btn.disabled = true;
   const row = { user_id:client.id, workout_id:w.id, date:w.date, title:w.title || "", own:false, fatigue:d.fatigue ?? null, note:(d.note || "").trim().slice(0,1000), entries, saved_at:new Date().toISOString() };
