@@ -141,7 +141,9 @@ HZ.api = {
   setRankingEnabled: on => wrap(() => db.doc("config/library").set({ rankingEnabled:!!on }, { merge:true })),
   ranking: () => wrap(async () => list(await db.collection("ranking").get())),
   myRanking: uid => wrap(async () => { const s = await db.doc("ranking/" + uid).get(); return s.exists ? s.data() : null; }),
-  saveRanking: (uid, row) => wrap(() => db.doc("ranking/" + uid).set(row)),
+  // old database rules don't know "top" (best results for the profile) yet: save without it instead of failing the whole row
+  saveRanking: (uid, row) => wrap(async () => { try { await db.doc("ranking/" + uid).set(row); }
+    catch(e){ if (e && e.code === "permission-denied" && row && row.top){ const { top, ...rest } = row; await db.doc("ranking/" + uid).set(rest); HZ.rulesOld = true; } else throw e; } }),
   deleteRanking: uid => wrap(() => db.doc("ranking/" + uid).delete()),
   /* clients without an account (no phone): created and filled in by the trainer */
   addManualClient: (name, consent) => wrap(async () => { const id = "m_" + HZ.uuid().replace(/-/g, "").slice(0, 20);
@@ -1028,7 +1030,7 @@ HZ.progEx = (ex, prog) => { if (!ex || !prog || prog === "std") return ex; const
 HZ.monthKey = () => HZ.todayISO().slice(0, 7);
 HZ.monthName = k => { const [y, m] = (k || HZ.monthKey()).split("-"); return ["styczeń","luty","marzec","kwiecień","maj","czerwiec","lipiec","sierpień","wrzesień","październik","listopad","grudzień"][Number(m) - 1] + " " + y; };
 /* full ranking row: all-time + this month */
-HZ.RANK_V = 7;
+HZ.RANK_V = 8;
 /* trainer: recalculate (and save) the ranking rows of everyone who agreed, from all their trainings; returns the fresh rows */
 HZ.rebuildRanking = async ({ users, logs, appr }) => {
   const r = await HZ.api.ranking(); const rows = (r && r.data) || [];
@@ -1048,6 +1050,17 @@ HZ.rebuildRanking = async ({ users, logs, appr }) => {
   }
   return { rows:[...byId.values()], denied, error: r && r.error };
 };   // version of the ranking formula (rows from older app versions get recalculated by the trainer panel)
+/* best set per exercise, as a short label for the profile others see ("+20 kg × 5", "fioletowa × 6", "bez gumy × 8", "45 s") */
+HZ.topSets = (logs, appr) => { const best = {};
+  for (const l of logs || []) for (const e of l.entries || []){ const ex = HZ.exById(e.exId); if (!ex) continue; const t = e.type || "kg", sec = HZ.isSec(e);
+    for (const s of e.sets || []){ if (s.warmup || !(s.reps > 0)) continue; let score, label;
+      if (t === "kg" && typeof s.load === "number"){ const bwEx = ex.bwBased || ex.type === "band"; score = 1e4 + s.load * 100 + s.reps;
+        label = (bwEx ? (s.load > 0 ? `+${HZ.fmtKg(s.load)} kg` : "masa ciała") : `${HZ.fmtKg(s.load)} kg`) + ` × ${s.reps}${sec ? " s" : ""}`; }
+      else if (t === "band"){ const rk = s.load === "none" ? S.config.bands.length : HZ.bandIdx(s.load); if (rk < 0) continue; score = rk * 1000 + s.reps;
+        label = `${s.load === "none" ? "bez gumy" : "guma " + HZ.bandName(s.load).toLowerCase()} × ${s.reps}${sec ? " s" : ""}`; }
+      else { score = s.reps; label = sec ? `${s.reps} s` : `${s.reps} powt.`; }
+      const k = e.exId; if (!best[k] || score > best[k].score) best[k] = { score, label }; } }
+  return Object.fromEntries(Object.entries(best).slice(0, 30).map(([k, v]) => [k, v.label.slice(0, 32)])); };
 HZ.rankFull = (logs, appr, bw, birthYear, sex) => {
   // no body weight / sex entered: still ranked, with an estimate (average body weight, mean of both GL formulas), marked with *
   const est = !(bw > 0) || !HZ.GL[sex], bwUse = bw > 0 ? bw : sex === "K" ? 65 : sex === "M" ? 80 : 75;
@@ -1060,7 +1073,7 @@ HZ.rankFull = (logs, appr, bw, birthYear, sex) => {
   for (const [id, pct] of Object.entries(relUse)){ const eff = pct * bwUse / 100; sc[id] = Math.round(eff * coef * af * 10); if (mainIds.has(id)){ sum += eff; n++; } }
   if (n) sc.main = Math.round(sum * coef * af * 10);
   if (est) sc.est = 1;
-  return { ...row, af, sc, m:{ k, points:m.points, workouts:m.workouts, prs:m.beats || 0, progress:m.progress, rv:HZ.RANK_V } };
+  return { ...row, af, sc, top:HZ.topSets(logs, appr), m:{ k, points:m.points, workouts:m.workouts, prs:m.beats || 0, progress:m.progress, rv:HZ.RANK_V } };
 };
 /* relative strength: best working weight as % of body weight; bodyweight exercises (pull-ups, dips) count body + added load */
 HZ.isBwExercise = ex => ex ? (ex.bwBased ?? ex.type === "band") : false;
@@ -1163,7 +1176,7 @@ HZ.motivationBox = msg => msg ? el("div", { class:"motiv " + msg.kind }, el("spa
 /* gold / silver / bronze sticker; holographic shine is pure CSS (.holo) and can be switched off by the trainer */
 HZ.medal = (place, small) => el("span", { class:`medal m${place}${small ? " sm" : ""}`, title:["","Złoto","Srebro","Brąz"][place], text:String(place) });
 HZ.applyHolo = () => document.documentElement.classList.toggle("no-holo", !(S.config && S.config.features && S.config.features.holo !== false));
-HZ.rankingView = (rows, meId, rerender, opts = {}) => {
+HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows || HZ.profileRows || []; 
   const vis = rows.filter(r => !r.hidden || opts.showHidden);
   if (!vis.length) return [el("div", { class:"empty" }, el("h3", { text:"Ranking jest jeszcze pusty" }), el("p", { class:"small", text:"Pojawi się, gdy uczestnicy zapiszą pierwsze treningi." }))];
   // exercises available for relative strength
@@ -1205,7 +1218,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => {
   const col = cols.find(c => c[0] === rankSort) || cols[0];
   const board = BOARDS.find(b => b.key === (rankSort === "kg" || rankSort === "adj" ? "rel" : rankSort));
   const podiumRows = placed.filter(x => x.place !== "–").slice(0, 3);
-  const podium = podiumRows.length ? el("div", { class:"podium" }, podiumRows.map(({ r, place }) => el("div", { class:"pod p" + place + (r.id === meId ? " me" : "") },
+  const podium = podiumRows.length ? el("div", { class:"podium" }, podiumRows.map(({ r, place }) => el("div", { class:"pod tap p" + place + (r.id === meId ? " me" : ""), role:"button", tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet(r); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet(r); } },
     el("span", { class:"pod-av" }, HZ.avatar(r, "av av-lg"), HZ.medal(place, true)), el("b", { text:r.name || "Uczestnik" }), el("span", { class:"pv" }, el("span", { text: col[2](r) + (rankSort === "points" ? " pkt" : "") }),
       el("span", { class:"pv2", text: rankSort === "kg" && relOf(r) != null ? relTxt(relOf(r)) : rankSort === "rel" && kgOf(r) != null ? HZ.fmtKg(kgOf(r)) + " kg" : rankSort === "adj" && relOf(r) != null ? relTxt(relOf(r)) : "\u00a0" })))))
     : el("p", { class:"small muted", text: rankSort === "rel" ? "Nikt jeszcze nie ma wyniku w tym ćwiczeniu z wpisaną masą ciała." : "Brak wyników." });
@@ -1229,7 +1242,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => {
       el("div", { class:"tablewrap" }, el("table", { class:"rank" },
         el("thead", {}, el("tr", {}, el("th", { text:"#" }), el("th", { text:"Imię" }),
           cols.map(([k, label]) => el("th", { class: k === rankSort ? "on" : null }, el("button", { type:"button", class:"thsort", onclick(){ rankSort = k; rerender(); }, text: label + (k === rankSort ? " ↓" : "") }))))),
-        el("tbody", {}, placed.map(({ r, place }) => el("tr", { class: r.id === meId ? "me" : null },
+        el("tbody", {}, placed.map(({ r, place }) => el("tr", { class:"tap" + (r.id === meId ? " me" : ""), tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet(r); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet(r); } },
           el("td", {}, typeof place === "number" && place <= 3 ? HZ.medal(place, true) : String(place)), el("td", {}, el("span", { class:"rk-name" }, HZ.avatar(r, "av av-sm"), el("span", { text:(r.name || "Uczestnik") + (r.hidden ? " (ukryty)" : "") }))),
           cols.map(([k,, f]) => el("td", { class: k === rankSort ? "on" : null, text:f(r) }))))))),
       strengthView ? el("p", { class:"small muted", text:"* wynik szacunkowy – brak wpisanej wagi lub płci (liczony dla przeciętnej wagi); wpisz je w Konto, żeby był dokładny. Punkty siły: ciężar × współczynnik masy ciała i płci (IPF GL) × wiek – wymagają wpisanej wagi i płci (Konto). % MC: ciężar jako procent masy ciała; przy podciąganiu i dipach „MC +X%” = masa ciała + X% dociążenia. Ciężar: najlepszy ciężar roboczy (Razem: suma). Kliknij nagłówek kolumny, żeby zmienić sortowanie." }) :
@@ -1606,7 +1619,7 @@ HZ.winnersCard = (opts = {}) => {
       opts.force || opts.noClose ? null : el("button", { type:"button", class:"ghost wc-x", "aria-label":"Zamknij", onclick(e){ HZ.LS.set(key, true); e.currentTarget.closest(".wincard").remove(); }, text:"✕" })),
     el("div", { class:"wc-cols" }, CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || [];
       return el("div", { class:"wc-col" + (ws.length ? "" : " empty") }, el("span", { class:"wc-cat", text:`${ico} ${label}` }),
-        el("div", { class:"wc-avs" }, ws.length ? ws.map(x => el("span", { class:"wc-av" }, baseAvatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, "av av-lg"), el("span", { class:"wc-cr", "aria-hidden":"true", text:"👑" }))) : el("span", { class:"muted", text:"–" })),
+        el("div", { class:"wc-avs" }, ws.length ? ws.map(x => el("span", { class:"wc-av tap", role:"button", tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet({ ...(users[x.id] || {}), ...x }); } }, baseAvatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, "av av-lg"), el("span", { class:"wc-cr", "aria-hidden":"true", text:"👑" }))) : el("span", { class:"muted", text:"–" })),
         el("b", { class:"wc-name", text: ws.map(x => x.name).join(" & ") || "nikt" }), el("span", { class:"small wc-val", text: ws[0] ? ws[0].v : "" })); })));
   return card;
 };
@@ -1642,7 +1655,8 @@ HZ.liveChampDoc = rows => { const k = HZ.monthKey(), mm = r => r.m && r.m.k === 
   return { id:k, live:true, w:{ points: top(r => mm(r).points || 0, r => `${mm(r).points} pkt`),
     adj: top(r => (r.sc && r.sc.main) || 0, r => `${r.sc.main} pkt siły`),
     progress: top(r => (mm(r).prs || 0) * 1000 + Math.max(0, Math.min(999, mm(r).progress || 0)), r => `${mm(r).prs || 0} ${HZ.plural(mm(r).prs || 0, "pobicie", "pobicia", "pobić")}` + (mm(r).progress > 0 ? ` · +${String(mm(r).progress).replace(".", ",")}%` : "")) } }; };
-HZ.hallPage = (users = {}, meId = null, rows = null) => {
+HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRows = rows;
+  const open = x => ({ role:"button", tabindex:"0", title:"Pokaż profil", onclick(e){ e.stopPropagation(); HZ.profileSheet({ ...(users[x.id] || {}), ...x, name:(users[x.id] || {}).name || x.name }); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet({ ...(users[x.id] || {}), ...x }); } });
   const months = [...S.champs].filter(d => CATS.some(([k]) => ((d.w || {})[k] || []).length)).reverse();
   const av = (x, cls = "av av-sm") => HZ.avatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, cls);
   const tally = {}; for (const d of months) for (const [k] of CATS) for (const x of (d.w || {})[k] || []){ const t = tally[x.id] = tally[x.id] || { id:x.id, name:x.name, n:0, cats:{} }; t.n++; t.cats[k] = (t.cats[k] || 0) + 1; t.name = x.name; }
@@ -1668,7 +1682,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => {
   const medal = i => i < 3 ? HZ.medal(i + 1, true) : el("span", { class:"fame-pl", text:String(i + 1) });
   const board = el("div", { class:"card" }, el("div", { class:"row between" }, el("h3", { text:"Najwięcej koron" }), el("span", { class:"small muted", text:"od początku" })),
     el("div", { class:"fame-board" }, leaders.slice(0, 10).map((t, i) => { const place = 1 + leaders.filter(x => x.n > t.n).length - 1;
-      return el("div", { class:"fame-row" + (t.id === meId ? " me" : "") + (i === 0 ? " first" : "") }, medal(place), av(t, "av"),
+      return el("div", { class:"fame-row tap" + (t.id === meId ? " me" : "") + (i === 0 ? " first" : ""), ...open(t) }, medal(place), av(t, "av"),
         el("div", { class:"stack", style:"gap:1px;min-width:0" }, el("b", { text:t.name }), el("span", { class:"small muted", text: CATS.filter(([k]) => t.cats[k]).map(([k, ico]) => `${ico}×${t.cats[k]}`).join("  ") })),
         el("span", { class:"fame-crowns", text:`${t.n}× 👑` })); })));
   const timeline = el("div", { class:"card" }, el("h3", { text:"Miesiąc po miesiącu" }),
@@ -1676,7 +1690,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => {
       el("div", { class:"fame-dot", "aria-hidden":"true" }),
       el("div", { class:"stack", style:"gap:6px;min-width:0;flex:1" }, el("span", { class:"fame-mn", text:HZ.monthName(d.id) }),
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
-          ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p" + (x.id === meId ? " me" : "") }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
+          ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
   return [hero, liveCard, kings, board, timeline];
 };
@@ -1692,3 +1706,37 @@ HZ.streakChip = (logs, opts = {}) => {
     HZ.el("div", { class:"stack", style:"gap:0;min-width:0" }, HZ.el("b", { text: n ? `${n} ${HZ.plural(n, "trening", "treningi", "treningów")} z rzędu` : "Brak serii" }), HZ.el("span", { class:"small", text:txt })),
     st.longest > n ? HZ.el("span", { class:"st-best small", text:`rekord: ${st.longest}` }) : null);
 };
+
+/* ---------- participant profile (tap a name): short stats others can see ---------- */
+(function(){
+const { el } = HZ, S = HZ.S;
+const ORDER = [/podci/i, /przysiad/i, /pomp/i, /dip|pompki na por/i, /martwy|deadlift/i, /wyciskanie|bench/i, /handstand|stani/i];
+HZ.profileSheet = r => {
+  if (!r) return; const row = (HZ.profileRows || []).find(x => x.id === r.id) || r;
+  document.querySelectorAll(".psheet-wrap").forEach(n => n.remove());
+  const crowns = HZ.crownCount(row.id), cats = HZ.champCats(row.id), k = HZ.monthKey(), mm = row.m && row.m.k === k ? row.m : {};
+  const tops = Object.entries(row.top || {}).map(([id, label]) => ({ ex:HZ.exById(id), label })).filter(x => x.ex && x.ex.name)
+    .sort((a, b) => { const ia = ORDER.findIndex(re => re.test(a.ex.name)), ib = ORDER.findIndex(re => re.test(b.ex.name)); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.ex.name.localeCompare(b.ex.name, "pl"); }).slice(0, 6);
+  const titles = S.champs.flatMap(d => HZ.CHAMP_CATS.filter(([c]) => ((d.w || {})[c] || []).some(x => x.id === row.id)).map(([, ico, , t]) => `${ico} ${t} – ${HZ.monthName(d.id)}`)).reverse().slice(0, 4);
+  const stat = (v, l, cls) => el("div", { class:"ps-stat" + (cls ? " " + cls : "") }, el("b", { text:String(v) }), el("span", { text:l }));
+  const close = () => { wrap.classList.add("out"); setTimeout(() => wrap.remove(), 180); document.removeEventListener("keydown", esc); };
+  const esc = e => { if (e.key === "Escape") close(); };
+  const sheet = el("div", { class:"psheet", role:"dialog", "aria-modal":"true", "aria-label":`Profil: ${row.name || "Uczestnik"}` },
+    el("button", { type:"button", class:"ghost ps-x", "aria-label":"Zamknij", onclick:close, text:"✕" }),
+    el("div", { class:"ps-head" }, el("span", { class:"ps-av" }, HZ.avatar(row, "av av-xl"), crowns ? el("span", { class:"ps-crown", "aria-hidden":"true", text:"👑" }) : null),
+      el("h2", { text:row.name || "Uczestnik" }),
+      cats.length ? el("span", { class:"ps-title", text:cats.join(" · ") }) : null),
+    el("div", { class:"ps-stats" },
+      stat(`${crowns}× 👑`, HZ.plural(crowns, "korona", "korony", "koron"), crowns ? "gold" : ""),
+      stat(`🔥 ${row.streak || 0}`, `z rzędu · rekord ${row.longest || row.streak || 0}`),
+      stat(row.workouts || 0, HZ.plural(row.workouts || 0, "trening", "treningi", "treningów")),
+      stat(`${row.prs || 0}`, `${HZ.plural(row.prs || 0, "pobicie", "pobicia", "pobić")} siebie` + (row.progress > 0 ? ` · +${String(row.progress).replace(".", ",")}%` : "")),
+      row.sc && row.sc.main ? stat(row.sc.main + (row.sc.est ? "*" : ""), "pkt siły") : null,
+      mm.points ? stat(mm.points, `pkt w ${["styczniu","lutym","marcu","kwietniu","maju","czerwcu","lipcu","sierpniu","wrześniu","październiku","listopadzie","grudniu"][Number(k.slice(5)) - 1]}`) : null),
+    tops.length ? el("div", { class:"ps-sec" }, el("b", { class:"ps-h", text:"Najlepsze wyniki" }),
+      el("div", { class:"ps-tops" }, tops.map(t => el("div", { class:"ps-top" }, el("span", { text:t.ex.name }), el("b", { text:t.label }))))) : null,
+    titles.length ? el("div", { class:"ps-sec" }, el("b", { class:"ps-h", text:"Trofea" }), el("div", { class:"stack", style:"gap:4px" }, titles.map(t => el("span", { class:"ps-trophy", text:t })))) : null);
+  const wrap = el("div", { class:"psheet-wrap", onclick(e){ if (e.target === wrap) close(); } }, sheet);
+  document.body.append(wrap); document.addEventListener("keydown", esc); setTimeout(() => { const b = sheet.querySelector(".ps-x"); if (b) b.focus(); }, 30);
+};
+})();

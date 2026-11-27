@@ -99,7 +99,8 @@ service cloud.firestore {
 
     // Ranking: widzą członkowie klubu; wiersz istnieje tylko za zgodą osoby (consent.ranking).
     function validRank(d) {
-      return d.keys().hasOnly(['name', 'workouts', 'streak', 'longest', 'prs', 'progress', 'volume', 'points', 'strength', 'rel', 'bests', 'hidden', 'updatedAt', 'm', 'af', 'sc', 'photo'])
+      return d.keys().hasOnly(['name', 'workouts', 'streak', 'longest', 'prs', 'progress', 'volume', 'points', 'strength', 'rel', 'bests', 'hidden', 'updatedAt', 'm', 'af', 'sc', 'photo', 'top'])
+        && d.get('top', {}) is map && d.get('top', {}).size() <= 30
         && validPhoto(d)
         && d.get('sc', {}) is map && d.get('sc', {}).size() <= 61
         && (d.get('af', 1) is number && d.get('af', 1) >= 1 && d.get('af', 1) <= 2)
