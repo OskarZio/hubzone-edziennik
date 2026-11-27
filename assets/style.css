@@ -961,3 +961,19 @@ details.card.how > summary{background:var(--glow);box-shadow:0 0 0 1px rgba(167,
 .fame-dot{border-color:var(--glow)}
 .fame-m.now .fame-dot{background:#FFC53D;border-color:var(--glow);box-shadow:0 0 10px rgba(124,58,237,.6)}
 .cup{background:rgba(255,197,61,.1);border-color:rgba(255,197,61,.35)}
+/* emoji trophies again */
+.lb-ic,.wc-trophy,.fame-ic{line-height:1}
+.lb-ic{font-size:1.9rem}.legend-board.compact .lb-ic{font-size:1.4rem}
+.wc-trophy{font-size:2rem}.fame-ic{font-size:2.6rem}.cup-ic{font-size:2.2rem;line-height:1;filter:drop-shadow(0 4px 6px rgba(201,147,12,.45))}
+.lb-sw{margin:2px 0}
+.lb-sw button{padding:8px 4px}
+/* Galeria sław header: small and plain */
+.fame-hero{background:var(--surface)!important;color:var(--ink);border:1px solid var(--line)!important;box-shadow:none!important;padding:14px 14px 12px;gap:6px;align-items:flex-start;text-align:left;border-radius:16px}
+.fame-hero h2{font-size:1.6rem;color:var(--ink);-webkit-text-fill-color:currentColor;text-shadow:none}
+.fame-hero p{font-size:.85rem;color:var(--muted);opacity:1}
+.fame-stats{justify-content:flex-start;gap:6px;margin-top:2px}
+.fame-stats span{min-width:0;flex-direction:row;align-items:baseline;gap:5px;padding:4px 10px;border-radius:999px;background:var(--sunk)!important;border:0!important}
+.fame-stats span.me{background:var(--glow-soft)!important}
+.fame-stats b{font-size:1.05rem}
+.fame-stats small{font-size:.72rem;color:var(--muted);opacity:1}
+.fame-next{background:none!important;padding:0;color:var(--muted);font-weight:600}
