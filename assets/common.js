@@ -1595,14 +1595,15 @@ HZ.avatar = (r, cls) => { const a = baseAvatar(r, cls), cats = r ? HZ.champCats(
 /* winners card: everyone sees it on the first class of the month */
 HZ.firstClassOfMonth = () => { const t = HZ.todayISO(), k = t.slice(0, 7); const first = HZ.sortedWorkouts().find(w => w.date.startsWith(k)); return !!first && first.date === t; };
 HZ.winnersCard = (opts = {}) => {
-  const d = HZ.crownsNow(); if (!d) return null; const any = CATS.some(([k]) => ((d.w || {})[k] || []).length); if (!any) return null;
+  const d = opts.doc || HZ.crownsNow(); if (!d) return null; const any = CATS.some(([k]) => ((d.w || {})[k] || []).length); if (!any) return null;
   if (!opts.force && !HZ.firstClassOfMonth()) return null;
   const key = "hz-wincard-" + d.id; if (!opts.force && HZ.LS.get(key)) return null;
+  const live = !!opts.live;
   const users = opts.users || {}; const mon = HZ.monthName(d.id).split(" ")[0];
-  const card = el("section", { class:"wincard", "aria-label":opts.title || `Zwycięzcy – ${mon}` },
+  const card = el("section", { class:"wincard" + (live ? " live" : ""), "aria-label":opts.title || `Zwycięzcy – ${mon}` },
     el("div", { class:"wc-confetti", "aria-hidden":"true" }, Array.from({ length:18 }, (_, i) => el("i", { style:`--i:${i}` }))),
     el("div", { class:"wc-head" }, el("span", { class:"wc-trophy", "aria-hidden":"true", text:"🏆" }),
-      el("div", { class:"stack", style:"gap:0" }, el("b", { class:"wc-title", text:opts.title || `Zwycięzcy – ${mon}` }), el("span", { class:"small", text:"Brawo! Korona zostaje przy imieniu przez cały miesiąc." })),
+      el("div", { class:"stack", style:"gap:0" }, el("b", { class:"wc-title", text:opts.title || `Zwycięzcy – ${mon}` }), el("span", { class:"small", text: live ? "Tak wygląda walka o korony – zwycięzcy zapiszą się po ostatnim dniu miesiąca." : "Brawo! Korona zostaje przy imieniu przez cały miesiąc." })),
       opts.force || opts.noClose ? null : el("button", { type:"button", class:"ghost wc-x", "aria-label":"Zamknij", onclick(e){ HZ.LS.set(key, true); e.currentTarget.closest(".wincard").remove(); }, text:"✕" })),
     el("div", { class:"wc-cols" }, CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || [];
       return el("div", { class:"wc-col" + (ws.length ? "" : " empty") }, el("span", { class:"wc-cat", text:`${ico} ${label}` }),
@@ -1636,7 +1637,13 @@ HZ.badgeList = logs => { const list = baseBadges(logs), uid = (logs.find(l => l.
 /* ---------- Galeria sław: its own section ---------- */
 (function(){
 const { el } = HZ, S = HZ.S, CATS = HZ.CHAMP_CATS;
-HZ.hallPage = (users = {}, meId = null) => {
+/* current month, live: who would get the crowns if the month ended today (from the ranking rows) */
+HZ.liveChampDoc = rows => { const k = HZ.monthKey(), mm = r => r.m && r.m.k === k ? r.m : {}, vis = (rows || []).filter(r => !r.hidden);
+  const top = (val, fmt) => { const best = Math.max(0, ...vis.map(val)); return best > 0 ? vis.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name || "", v:fmt(r) })) : []; };
+  return { id:k, live:true, w:{ points: top(r => mm(r).points || 0, r => `${mm(r).points} pkt`),
+    adj: top(r => (r.sc && r.sc.main) || 0, r => `${r.sc.main} pkt siły`),
+    progress: top(r => (mm(r).prs || 0) * 1000 + Math.max(0, Math.min(999, mm(r).progress || 0)), r => `${mm(r).prs || 0} ${HZ.plural(mm(r).prs || 0, "pobicie", "pobicia", "pobić")}` + (mm(r).progress > 0 ? ` · +${String(mm(r).progress).replace(".", ",")}%` : "")) } }; };
+HZ.hallPage = (users = {}, meId = null, rows = null) => {
   const months = [...S.champs].filter(d => CATS.some(([k]) => ((d.w || {})[k] || []).length)).reverse();
   const av = (x, cls = "av av-sm") => HZ.avatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, cls);
   const tally = {}; for (const d of months) for (const [k] of CATS) for (const x of (d.w || {})[k] || []){ const t = tally[x.id] = tally[x.id] || { id:x.id, name:x.name, n:0, cats:{} }; t.n++; t.cats[k] = (t.cats[k] || 0) + 1; t.name = x.name; }
@@ -1654,7 +1661,9 @@ HZ.hallPage = (users = {}, meId = null) => {
       el("span", {}, el("b", { text:String(leaders.length) }), el("small", { text: HZ.plural(leaders.length, "zwycięzca", "zwycięzców", "zwycięzców") })),
       mine != null ? el("span", { class:"me" }, el("b", { text:`${mine}× 👑` }), el("small", { text:"Twoje korony" })) : null),
     el("span", { class:"fame-next", text:`Do końca ${["stycznia","lutego","marca","kwietnia","maja","czerwca","lipca","sierpnia","września","października","listopada","grudnia"][Number(HZ.monthKey().slice(5)) - 1]} ${HZ.plural(daysLeft, "został", "zostały", "zostało")} ${daysLeft} ${HZ.plural(daysLeft, "dzień", "dni", "dni")} – walcz o koronę!` }));
-  if (!months.length) return [hero, el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
+  const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
+  const liveCard = liveDoc ? HZ.winnersCard({ force:true, live:true, doc:liveDoc, users, title:`Trwa walka: ${mon}` }) : null;
+  if (!months.length) return [hero, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
     el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Galeria uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];
   const kings = HZ.winnersCard({ force:true, users, noClose:true, title: now.id === HZ.prevMonthKey() ? `Obecni królowie – ${HZ.monthName(now.id).split(" ")[0]}` : `Ostatni zwycięzcy – ${HZ.monthName(now.id)}` });
@@ -1671,7 +1680,7 @@ HZ.hallPage = (users = {}, meId = null) => {
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p" + (x.id === meId ? " me" : "") }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [hero, kings, board, timeline];
+  return [hero, liveCard, kings, board, timeline];
 };
 })();
 

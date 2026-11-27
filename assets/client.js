@@ -178,7 +178,7 @@ function body(){
   if (C.tab === "own" && S.config.ownEnabled) return ownView();
   if (C.tab === "account") return accountView();
   if (C.tab === "fame" && S.config.rankingEnabled){ if (!C.rankRows && !C.rankLoading){ C.rankLoading = true; loadRanking().finally(() => { C.rankLoading = false; }); }
-    return HZ.hallPage(Object.fromEntries((C.rankRows || []).map(u => [u.id, u])), C.session.user.id); }
+    return HZ.hallPage(Object.fromEntries((C.rankRows || []).map(u => [u.id, u])), C.session.user.id, C.rankRows); }
   return [HZ.announceBar(), S.config.rankingEnabled ? HZ.winnersCard({ users:Object.fromEntries((C.rankRows || []).map(u => [u.id, u])) }) : null, crown(), ...todayView(), ...signupCards()];
 }
 async function saveGoals(goals){ const { error } = await HZ.api.setGoals(C.session.user.id, goals);

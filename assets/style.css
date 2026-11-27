@@ -811,3 +811,5 @@ button.fame-link span:last-child{font-size:1.4rem}
 .streak b{font:700 1.15rem/1.1 var(--display)}
 .st-best{margin-left:auto;white-space:nowrap;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){.streak.hot .st-fire{animation:none}}
+/* live month card: calmer colours than the finished-month card */
+.wincard.live{background:radial-gradient(120% 90% at 0% 0%,#ff922b 0%,transparent 55%),radial-gradient(120% 90% at 100% 0%,#f03e3e 0%,transparent 55%),linear-gradient(160deg,#5f3dc4,#14202A)}

@@ -72,7 +72,7 @@ function body(){
   if (A.tab === "settings") return settingsView();
   if (A.tab === "results") return resultsView();
   if (A.tab === "clients") return clientsView();
-  if (A.tab === "fame") return HZ.hallPage(Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u])), null);
+  if (A.tab === "fame") return HZ.hallPage(Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u])), null, A.rankRows);
   if (A.tab === "ranking"){
     if (!A.rankRows){ refreshRanking().then(() => render());
       return [HZ.skeleton(2)]; }
