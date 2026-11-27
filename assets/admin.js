@@ -160,6 +160,7 @@ function settingsView(){
           el("summary", { text:"Seria wstępna W1 i ranking (ustalasz sam)" }),
           el("div", { class:"grid2", style:"margin-top:8px" },
             el("label", { class:"f" }, "Ciężar W1 (kg)", el("input", { id:`ex-ws-${e.id || i}`, inputmode:"decimal", value: e.warmStart ? HZ.fmtKg(e.warmStart) : "", placeholder:"np. 20 (gryf)", oninput(ev){ e.warmStart = HZ.parseNum(ev.target.value); } })),
+            el("label", { class:"f" }, "Gryf (kg)", el("input", { id:`ex-bar-${e.id || i}`, inputmode:"decimal", value: e.bar != null && e.bar !== "" ? HZ.fmtKg(e.bar) : "", placeholder: HZ.barOf({ ...e, type:"kg", bar:null }) ? "20 (auto)" : "brak", title:"Gdy serie główne są ≥ gryf, rozgrzewka nigdy nie schodzi poniżej gryfu. 0 = bez gryfu.", oninput(ev){ const v = ev.target.value.trim(); e.bar = v === "" ? null : HZ.parseNum(v); } })),
             el("label", { class:"f" }, "Guma W1", el("select", { id:`ex-wb-${e.id || i}`, value: e.warmBand || HZ.SCAP, onchange(ev){ e.warmBand = ev.target.value; } },
               el("option", { value:HZ.SCAP, text:"bez gumy (np. aktywacja)" }), el("option", { value:"auto", text:"najmocniejsza guma" }),
               c.bands.filter(b => b.name.trim()).map(b => el("option", { value:b.id, text:b.name })))),
@@ -257,7 +258,7 @@ function exOptions(w){
     other.length ? el("optgroup", { label:"Inne" }, other.map(e => el("option", { value:e.id, text:e.name }))) : null];
 }
 async function saveLibrary(c){
-  const exercises = c.exercises.filter(e => e.name.trim()).map(e => ({ id:e.id || HZ.uuid(), name:e.name.trim().slice(0,80), type: e.modes === "kg" ? "kg" : e.modes === "band" ? "band" : e.type, modes: e.modes === "kg" || e.modes === "band" ? e.modes : "both", incMin:HZ.incRange(e)[0], incMax:HZ.incRange(e)[1], warmStart: Number(e.warmStart) > 0 ? Number(e.warmStart) : null,
+  const exercises = c.exercises.filter(e => e.name.trim()).map(e => ({ id:e.id || HZ.uuid(), name:e.name.trim().slice(0,80), type: e.modes === "kg" ? "kg" : e.modes === "band" ? "band" : e.type, modes: e.modes === "kg" || e.modes === "band" ? e.modes : "both", incMin:HZ.incRange(e)[0], incMax:HZ.incRange(e)[1], warmStart: Number(e.warmStart) > 0 ? Number(e.warmStart) : null, bar: e.bar == null || e.bar === "" || isNaN(Number(e.bar)) ? null : Math.max(0, Math.min(50, Number(e.bar))),
     warmBand: e.warmBand || HZ.SCAP, cat:(e.cat || "").trim().slice(0, 40), warmKgScap: !!e.warmKgScap, warmBandKg: !!e.warmBandKg, kind: HZ.kindOf(e), bwBased: e.bwBased ?? e.type === "band", warmLabel:(e.warmLabel || "").trim().slice(0,40), warmReps:(e.warmReps || "").trim().replace(/-/g, "–").slice(0,10), warmLabelBand:(e.warmLabelBand || "").trim().slice(0,40), warmRepsBand:(e.warmRepsBand || "").trim().replace(/-/g, "–").slice(0,10) }));
   const bands = c.bands.filter(b => b.name.trim()).map(b => ({ id:b.id || HZ.uuid(), name:b.name.trim().slice(0,40), color:/^#[0-9a-f]{6}$/i.test(b.color) ? b.color : "#888888", kg: Number(b.kg) > 0 ? Math.round(Number(b.kg) * 10) / 10 : null, kgMax: Number(b.kgMax) > Number(b.kg) ? Math.round(Number(b.kgMax) * 10) / 10 : null }));
   const { error } = await HZ.api.saveLibrary({ exercises, bands });
@@ -753,6 +754,10 @@ function planCard(c){
       const T = (lastE && lastE.targetReps) || 5;
       const draft = (A.planDraft = A.planDraft || {})[c.id + exId] || (A.planDraft[c.id + exId] = { type, load: sg.next ?? null, reps: sg.reps || "" });
       const allowed = HZ.modesOf(ex);
+      const nW = Math.max(0, ...S.workouts.flatMap(w => (w.stations || []).filter(st => st.exId === exId && HZ.secOf(st) === "main").map(st => st.warmup || 0)));
+      if (draft.keep == null){ const cur = A.clientPlan[exId]; draft.keep = !!(cur && cur.keep); draft.warm = cur && Array.isArray(cur.warm) ? [...cur.warm] : []; }
+      const autoW = draft.type === "kg" && nW ? HZ.warmupLoads({ ...ex, type:"kg" }, nW, typeof draft.load === "number" ? draft.load : null) : [];
+      const extra = () => ({ keep: !!draft.keep, ...(draft.type === "kg" && draft.warm.some(v => v != null) ? { warm: draft.warm.slice(0, nW).map(v => v == null ? null : v) } : {}) });
       const bump = d => { const cur = typeof draft.load === "number" ? draft.load : (typeof sg.next === "number" ? sg.next : 0); draft.load = Math.max(0, Math.round((cur + d) * 100) / 100); render(); };
       const bandStep = d => { const bs = S.config.bands; let i = draft.load === "none" ? bs.length : HZ.bandIdx(draft.load); if (i < 0) i = 0; i = Math.max(0, Math.min(bs.length, i + d)); draft.load = i >= bs.length ? "none" : bs[i].id; render(); };
       return el("div", { class:"stack", style:"gap:6px" },
@@ -770,11 +775,18 @@ function planCard(c){
           lastW ? el("button", { type:"button", class:"pick", onclick(){ draft.type = lastE.type || "kg"; draft.load = HZ.workLoad(lastW); draft.reps = String(T); render(); }, text:"jak ostatnio" }) : null,
           el("button", { type:"button", class:"pick", onclick(){ draft.reps = String(Math.max(1, T - 2)); render(); }, text:`${Math.max(1, T - 2)} powt.` }),
           el("button", { type:"button", class:"pick", onclick(){ draft.reps = String(T); render(); }, text:`${T} powt. (pełne)` })),
+        draft.type === "kg" && nW ? el("details", { class:"plan-warm", open: draft.warm.some(v => v != null) || null },
+          el("summary", { class:"small", text:"Serie wstępne (opcjonalnie – puste = automatycznie)" }),
+          el("div", { class:"row", style:"gap:6px;flex-wrap:wrap;margin-top:6px" }, Array.from({ length:nW }, (_, k) => el("label", { class:"f", style:"width:5.5rem" }, `W${k + 1} (kg)`,
+            el("input", { id:`pl-w${k}-${exId}`, inputmode:"decimal", value: draft.warm[k] != null ? HZ.fmtKg(draft.warm[k]) : "", placeholder: autoW[k] === HZ.SCAP ? "akt." : autoW[k] != null ? HZ.fmtKg(autoW[k]) : "auto",
+              oninput(e){ const v = e.target.value.trim(); draft.warm[k] = v === "" ? null : HZ.parseNum(v); } }))))) : null,
+        el("label", { class:"row small", style:"flex-wrap:nowrap;gap:6px;cursor:pointer" }, el("input", { type:"checkbox", style:"width:auto", checked: draft.keep || null, onchange(e){ draft.keep = e.target.checked; } }),
+          el("span", { text:"Na stałe – obowiązuje na kolejnych treningach, dopóki tego nie zmienisz" })),
         el("div", { class:"row" },
-          sg.next != null ? el("button", { class:"primary", onclick(){ save(exId, { load:sg.next, reps:sg.reps || "", type, at:new Date().toISOString(), src:"system" }); }, text:"✓ Zatwierdź podpowiedź" }) : null,
-          sg.kind === "up" ? el("button", { onclick(){ save(exId, { load:sg.next, reps:String(T), type, at:new Date().toISOString(), src:"trener" }); }, text:`✓ Dołóż i zostań przy ${T} powt.` }) : null,
+          sg.next != null ? el("button", { class:"primary", onclick(){ save(exId, { load:sg.next, reps:sg.reps || "", type, at:new Date().toISOString(), src:"system", ...extra() }); }, text:"✓ Zatwierdź podpowiedź" }) : null,
+          sg.kind === "up" ? el("button", { onclick(){ save(exId, { load:sg.next, reps:String(T), type, at:new Date().toISOString(), src:"trener", ...extra() }); }, text:`✓ Dołóż i zostań przy ${T} powt.` }) : null,
           el("button", { onclick(){ if (draft.load == null || draft.load === ""){ toast("Wpisz ciężar albo wybierz gumę."); return; }
-            save(exId, { load:draft.load, reps:String(draft.reps || "").trim().replace(/-/g, "–").slice(0, 10), type:draft.type, at:new Date().toISOString(), src:"trener" }); }, text:"Zapisz moje" }),
+            save(exId, { load:draft.load, reps:String(draft.reps || "").trim().replace(/-/g, "–").slice(0, 10), type:draft.type, at:new Date().toISOString(), src:"trener", ...extra() }); }, text:"Zapisz moje" }),
           tip ? el("button", { class:"ghost", onclick(){ save(exId, null); }, text:"Usuń" }) : null)); })));
 }
 /* individual progression + extra task (feature "custom") */

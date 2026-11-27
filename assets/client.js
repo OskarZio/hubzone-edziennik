@@ -357,8 +357,10 @@ function todayView(){
   if (!C.sel || w.date === HZ.todayISO()) out.push(finishCard());
   return out;
 }
+/* trainer's warm-ups for this client (plan) – only while the plan is active */
+const planWarm = (exBase, mode) => { const it = C.plan && C.plan[exBase.id]; return it && Array.isArray(it.warm) && mode === "kg" && HZ.trainerTip(C.plan, C.logs, exBase.id, mode) ? it.warm : null; };
 function freshSets(w, st, ex, mode){
-  const mx = { ...ex, type:mode };
+  const mx = { ...ex, type:mode, planWarm:planWarm(ex, mode) };
   const sg = tipFor(w, st, ex, mode);
   return HZ.buildSets(mx, HZ.secOf(st) === "main" ? (st.warmup || 0) : 0, st.sets || 3, sg.next ?? null);
 }
@@ -370,7 +372,7 @@ function stationCard(w, st, exBase, label, d, isSuper){
   const pl = C.plan && C.plan[exBase.id]; d.planSeen = d.planSeen || {};
   if (pl && pl.type && pl.type !== mode && !d.planSeen[st.id] && HZ.modesOf(exBase).includes(pl.type) && HZ.trainerTip(C.plan, C.logs, exBase.id, pl.type)
       && !(d.st[st.id] || []).some(x => x.reps != null)){ mode = pl.type; d.mode[st.id] = mode; d.st[st.id] = null; d.planSeen[st.id] = true; saveDrafts(); }
-  const ex = { ...exBase, type:mode };
+  const ex = { ...exBase, type:mode, planWarm:planWarm(exBase, mode) };
   const sets = d.st[st.id] || (d.st[st.id] = freshSets(w, st, exBase, mode));
   const tRir = rirOn() ? HZ.targetRir(w, st) : null;
   const sg = tipFor(w, st, exBase, mode);

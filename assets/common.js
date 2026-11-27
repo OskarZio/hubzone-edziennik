@@ -401,7 +401,10 @@ HZ.warmupLoads = (ex, n, next) => {
   if (ex.type !== "kg") return Array(n).fill(null);
   /* W1 without load: the trainer's text shows in the weight column */
   if (ex.warmKgScap || (ex.warmLabel && !(Number(ex.warmStart) > 0))){ const rest = HZ.warmupLoads({ ...ex, warmKgScap:false, warmStart:null, warmLabel:"" }, n, next); rest[0] = HZ.SCAP; return rest; }
-  const step = HZ.incRange(ex)[0], start = Number(ex.warmStart) > 0 ? Number(ex.warmStart) : null;
+  /* warm-ups typed by the trainer for this client (plan) win */
+  if (Array.isArray(ex.planWarm) && ex.planWarm.some(v => v != null)){ const auto = HZ.warmupLoads({ ...ex, planWarm:null }, n, next); return auto.map((v, i) => ex.planWarm[i] ?? v); }
+  const bar = HZ.barOf(ex), onBar = bar > 0 && next != null && next >= bar;
+  const step = HZ.incRange(ex)[0], start = Number(ex.warmStart) > 0 ? Number(ex.warmStart) : (onBar ? bar : null);
   const ws = next != null && next >= 40 ? Math.max(step, 2.5) : step;   // heavier lifts: whole plate pairs
   const r = v => Math.max(0, Math.round(v / ws) * ws);
   /* warm-up on bands before a weighted bodyweight exercise (e.g. pull-ups): strong band → lighter band → body weight → ~50% */
@@ -414,11 +417,15 @@ HZ.warmupLoads = (ex, n, next) => {
   }
   if (next == null) return Array.from({ length:n }, (_, i) => i === 0 && start ? start : null);
   return Array.from({ length:n }, (_, i) => {
-    if (i === 0 && start != null) return Math.min(start, next);
-    const v = r(next * HZ.warmPct(i, n));
+    if (i === 0 && start != null) return Math.min(onBar ? Math.max(start, bar) : start, next);
+    /* barbell: never below the empty bar; close to the bar → even steps from the bar up (27 kg: 20 → 22,5 → 25) */
+    const v = onBar ? Math.max(bar, r(next * HZ.warmPct(i, n)), r(bar + (next - bar) * i / n)) : r(next * HZ.warmPct(i, n));
     return start != null ? Math.min(next, Math.max(start, v)) : v;
   });
 };
+/* empty barbell weight: set per exercise by the trainer (0 = no bar); barbell lifts default to 20 kg */
+HZ.BAR_RE = /sztang|przysiad|martwy|zarzut|rwanie|podrzut|wiośl|wiosl|hip ?thrust|good ?morning|bench/i;
+HZ.barOf = ex => !ex || ex.type !== "kg" ? 0 : ex.bar != null && ex.bar !== "" ? (Number(ex.bar) || 0) : (HZ.BAR_RE.test(ex.name || "") && !/hantl|kettl|odważ|goblet|bez obciąż|masą ciała/i.test(ex.name || "") ? 20 : 0);
 HZ.workLoad = e => {
   const c = new Map(); for (const s of e.sets){ const k = JSON.stringify(s.load ?? null); c.set(k, (c.get(k)||0) + 1); }
   let best = JSON.stringify(e.sets[e.sets.length-1].load ?? null), n = 0; for (const [k,v] of c) if (v > n){ best = k; n = v; }
@@ -1019,9 +1026,9 @@ HZ.dropRejected = (logs, appr = {}) => logs.map(l => { const it = (appr[l.id] ||
 HZ.trainerTip = (plan, logs, exId, mode) => {
   const it = plan && plan[exId]; if (!it || it.load == null || (it.type || "kg") !== mode) return null;
   const last = logs.filter(l => (l.entries || []).some(e => e.exId === exId)).map(l => l.saved_at || l.date || "").sort().pop() || "";
-  if (last > (it.at || "")) return null;
+  if (!it.keep && last > (it.at || "")) return null;
   const what = HZ.fmtLoad(mode, it.load) + (it.reps ? ` × ${it.reps}` : "");
-  return { kind:"plan", title:`Trener zaleca: ${what}`, text: it.src === "system" ? "Trener zatwierdził podpowiedź na ten trening." : "Ciężar i powtórzenia ustalone przez trenera na ten trening.",
+  return { kind:"plan", title:`Trener zaleca: ${what}`, text: it.keep ? "Serie ustalone przez trenera – obowiązują, dopóki trener ich nie zmieni." : it.src === "system" ? "Trener zatwierdził podpowiedź na ten trening." : "Ciężar i powtórzenia ustalone przez trenera na ten trening.",
     next:it.load, reps:it.reps || null, base:null };
 };
 /* individual progression set by the trainer (feature "custom"): faster = bigger jumps, slower = smallest jump only */
@@ -1142,7 +1149,7 @@ HZ.photoFromFile = file => new Promise((res, rej) => {
   img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Nie udało się wczytać zdjęcia")); };
   img.src = url;
 });
-HZ.monthCrown = (rows, meId, onOpen) => {
+HZ.monthCrown = (rows, meId, onOpen, o = {}) => {
   const k = HZ.monthKey(), mine = r => r.m && r.m.k === k ? r.m : {};
   const vis = (rows || []).filter(r => !r.hidden);
   const cats = [
@@ -1156,8 +1163,8 @@ HZ.monthCrown = (rows, meId, onOpen) => {
   if (!live.length) return el("div", { class:"crown", role:"button", tabindex:"0", onclick: open("points") }, el("span", { class:"crown-ico", text:"👑" }),
     el("div", { class:"crown-txt" }, el("span", { class:"eyebrow", text:`${Mon} · korona wolna` }), el("span", { class:"small", text:`Pierwszy trening w tym miesiącu daje ${HZ.POINTS.workout} pkt.` })));
   const who = ks => ks.length === 1 ? ks[0].name : ks.length === 2 ? `${ks[0].name} & ${ks[1].name}` : `${ks[0].name} +${ks.length - 1}`;
-  return el("div", { class:"crown pod-crown" },
-    el("span", { class:"eyebrow crown-head", text:`👑 ${Mon} · królują` }),
+  return el("div", { class:"crown pod-crown" + (o.cls ? " " + o.cls : "") },
+    el("span", { class:"eyebrow crown-head", text: o.head ? o.head(Mon) : `👑 ${Mon} · królują` }),
     el("div", { class:"cpods" }, cats.map(c => { const ks = c.kings, shown = ks.slice(0, 3);
       return el("button", { type:"button", class:"cpod" + (ks.length ? "" : " empty"), onclick: open(c.key),
           "aria-label": ks.length ? `${c.label}: ${ks.map(r => r.name).join(", ")} – otwórz ranking` : `${c.label}: jeszcze nikt – otwórz ranking` },
@@ -1676,7 +1683,8 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
       mine != null ? el("span", { class:"me" }, el("b", { text:`${mine}× 👑` }), el("small", { text:"Twoje korony" })) : null),
     el("span", { class:"fame-next", text:`Do końca ${["stycznia","lutego","marca","kwietnia","maja","czerwca","lipca","sierpnia","września","października","listopada","grudnia"][Number(HZ.monthKey().slice(5)) - 1]} ${HZ.plural(daysLeft, "został", "zostały", "zostało")} ${daysLeft} ${HZ.plural(daysLeft, "dzień", "dni", "dni")} – walcz o koronę!` }));
   const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
-  const liveCard = liveDoc ? HZ.winnersCard({ force:true, live:true, doc:liveDoc, users, title:`Trwa walka: ${mon}` }) : null;
+  /* same mini podium as "królują" in the ranking, in blue: the fight for this month's crowns */
+  const liveCard = liveDoc ? HZ.monthCrown(rows, meId, null, { cls:"fight", head: Mon => `⚔️ ${Mon} · walcz o koronę` }) : null;
   if (!months.length) return [hero, board0, liveCard, HZ.clubRecords(rows, users), liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
     el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Galeria uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];

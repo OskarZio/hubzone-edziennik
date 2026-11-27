@@ -985,3 +985,16 @@ details.card.how > summary b{font-weight:600}
 details.card.how + .card, details.card.how ~ p{margin-top:14px}
 button.fame-link{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--line)!important;box-shadow:none!important;margin-top:28px;font-weight:600}
 button.fame-link span:last-child{color:var(--muted)}
+/* "walcz o koronę": the królują mini podium in blue */
+.crown.fight{background:linear-gradient(100deg,rgba(59,130,246,.18),rgba(59,130,246,.05) 60%,transparent);border-color:rgba(59,130,246,.4)}
+.crown.fight .crown-head{color:#2563EB!important}
+.crown.fight .cpod-av{border-color:#60A5FA}
+.crown.fight .cpod-av.me{outline-color:#2563EB}
+.crown.fight .cpod-av.none{background:rgba(59,130,246,.12);border-color:rgba(59,130,246,.5)}
+.crown.fight .cpod-who.me{text-decoration-color:#2563EB}
+.crown.fight .cpod-step{background:linear-gradient(180deg,#60A5FA,#2563EB);color:#fff}
+.crown.fight .cpod.empty .cpod-step{background:linear-gradient(180deg,rgba(59,130,246,.25),rgba(59,130,246,.12));color:var(--muted)}
+.crown.fight button.cpod{cursor:default}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .crown.fight .crown-head{color:#93C5FD!important} }
+:root[data-theme="dark"] .crown.fight .crown-head{color:#93C5FD!important}
+.plan-warm summary{cursor:pointer}
