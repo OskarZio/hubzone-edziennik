@@ -110,7 +110,7 @@ service cloud.firestore {
         && d.get('rel', {}) is map && d.get('rel', {}).size() <= 60
         && d.get('bests', {}) is map && d.get('bests', {}).size() <= 60
         && d.get('hidden', false) is bool
-        && d.get('m', {}) is map && d.get('m', {}).size() <= 6;
+        && d.get('m', {}) is map && d.get('m', {}).size() <= 8;
     }
     match /ranking/{uid} {
       allow read: if isMember();

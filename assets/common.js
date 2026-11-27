@@ -143,7 +143,7 @@ HZ.api = {
   myRanking: uid => wrap(async () => { const s = await db.doc("ranking/" + uid).get(); return s.exists ? s.data() : null; }),
   // old database rules don't know "top" (best results for the profile) yet: save without it instead of failing the whole row
   saveRanking: (uid, row) => wrap(async () => { try { await db.doc("ranking/" + uid).set(row); }
-    catch(e){ if (e && e.code === "permission-denied" && row && row.top){ const { top, ...rest } = row; await db.doc("ranking/" + uid).set(rest); HZ.rulesOld = true; } else throw e; } }),
+    catch(e){ if (e && e.code === "permission-denied" && row && (row.top || (row.m && row.m.pos != null))){ const { top, ...rest } = row; if (rest.m){ const { att, pos, ...mm } = rest.m; rest.m = mm; } await db.doc("ranking/" + uid).set(rest); HZ.rulesOld = true; } else throw e; } }),
   deleteRanking: uid => wrap(() => db.doc("ranking/" + uid).delete()),
   /* clients without an account (no phone): created and filled in by the trainer */
   addManualClient: (name, consent) => wrap(async () => { const id = "m_" + HZ.uuid().replace(/-/g, "").slice(0, 20);
@@ -902,8 +902,8 @@ HZ.lineChart = (pts, { ticks, fmt }) => {
    Two separate boards:
    - general (points): rewards showing up — 10 per group workout, +5 for each Friday that continues a streak. Weights don't matter.
    - strength: 5 per personal record + average % progress of top working weight. */
-HZ.POINTS = { workout:10, streak:1, streakMax:5, pr:5 };
-/* streak bonus grows with the run: 2nd class in a row +1, 3rd +2, 4th +3 … capped at +5 (from the 6th), a missed class starts again */
+HZ.POINTS = { workout:10, streak:1, streakMax:10, pr:5 };
+/* streak bonus grows with the run: 2nd class in a row +1, 3rd +2, 4th +3 … capped at +10 (from the 11th), a missed class starts again */
 HZ.streakBonus = n => n >= 2 ? Math.min(n - 1, HZ.POINTS.streakMax) * HZ.POINTS.streak : 0;
 /* Postęp points (balanced, so steady work counts even without a record every week):
    weight record 5 (only credible or trainer-approved), rep record at the best weight 2, training with the plan done 3, + progress % (max 30) */
@@ -1037,7 +1037,7 @@ HZ.progEx = (ex, prog) => { if (!ex || !prog || prog === "std") return ex; const
 HZ.monthKey = () => HZ.todayISO().slice(0, 7);
 HZ.monthName = k => { const [y, m] = (k || HZ.monthKey()).split("-"); return ["styczeń","luty","marzec","kwiecień","maj","czerwiec","lipiec","sierpień","wrzesień","październik","listopad","grudzień"][Number(m) - 1] + " " + y; };
 /* full ranking row: all-time + this month */
-HZ.RANK_V = 8;
+HZ.RANK_V = 9;
 /* trainer: recalculate (and save) the ranking rows of everyone who agreed, from all their trainings; returns the fresh rows */
 HZ.rebuildRanking = async ({ users, logs, appr }) => {
   const r = await HZ.api.ranking(); const rows = (r && r.data) || [];
@@ -1080,7 +1080,7 @@ HZ.rankFull = (logs, appr, bw, birthYear, sex) => {
   for (const [id, pct] of Object.entries(relUse)){ const eff = pct * bwUse / 100; sc[id] = Math.round(eff * coef * af * 10); if (mainIds.has(id)){ sum += eff; n++; } }
   if (n) sc.main = Math.round(sum * coef * af * 10);
   if (est) sc.est = 1;
-  return { ...row, af, sc, top:HZ.topSets(logs, appr), m:{ k, points:m.points, workouts:m.workouts, prs:m.beats || 0, progress:m.progress, rv:HZ.RANK_V } };
+  return { ...row, af, sc, top:HZ.topSets(logs, appr), m:{ k, points:m.points, workouts:m.workouts, prs:m.beats || 0, progress:m.progress, rv:HZ.RANK_V, att:m.attendedN || 0, pos:m.possibleN || 0 } };
 };
 /* relative strength: best working weight as % of body weight; bodyweight exercises (pull-ups, dips) count body + added load */
 HZ.isBwExercise = ex => ex ? (ex.bwBased ?? ex.type === "band") : false;
@@ -1103,18 +1103,19 @@ const fmtVol = v => v >= 1000 ? (v / 1000).toLocaleString("pl-PL", { maximumFrac
 const RANK_COLS = [
   ["points", "Punkty", r => r.points ?? 0],
   ["workouts", "Treningi", r => r.workouts ?? 0],
+  ["freq", "Frekwencja", r => { const m = r.m && r.m.k === HZ.monthKey() ? r.m : null; return m && m.pos ? `${m.att} z ${m.pos}` : "–"; }],
   ["streak", "Seria 🔥", r => r.streak ? `🔥 ${r.streak}` : "0"],
   ["progress", "Postęp", r => !(r.prs > 0) && r.progress == null ? "–" : `${r.prs || 0} pkt` + (r.progress > 0 ? ` · +${String(r.progress).replace(".", ",")}%` : "")],
   ["volume", "Tonaż", r => fmtVol(r.volume || 0)]
 ];
 const BOARDS = [
-  { key:"points", label:"Regularność", desc:`Za regularność, nie za ciężar: ${HZ.POINTS.workout} pkt za każdy trening z grupą + bonus za serię 🔥: drugi trening z rzędu +1, trzeci +2, czwarty +3… aż do +${HZ.POINTS.streakMax} za każdy trening od szóstego z rzędu. Opuszczony trening zeruje serię.` },
+  { key:"points", label:"Regularność", desc:`Za regularność, nie za ciężar: ${HZ.POINTS.workout} pkt za każdy trening z grupą + bonus za serię 🔥: drugi trening z rzędu +1, trzeci +2, czwarty +3… aż do +${HZ.POINTS.streakMax} za każdy trening od ${HZ.POINTS.streakMax + 1}. z rzędu. Dzięki temu regularne chodzenie wygrywa z chodzeniem zrywami. Opuszczony trening zeruje serię. Frekwencja „X z Y” = ile treningów zaliczyłeś z tych, które były w tym miesiącu od Twojego pierwszego.` },
   { key:"rel", label:"Siła", desc:"Punkty siły = podniesiony ciężar × współczynnik masy ciała i płci (IPF GL, jak w trójboju) × mnożnik wieku. Przy podciąganiu i dipach liczy się masa ciała + dociążenie (na gumie: minus pomoc gumy). Dzięki temu lżejsi, cięższi, kobiety, mężczyźni i starsi rywalizują na równych zasadach. „Razem” to suma z bojów głównych, więc wygrywa najbardziej wszechstronny. Wagę, wiek i płeć widzi tylko zawodnik i trener." },
   { key:"progress", label:"Postęp", desc:"Punkt za każde pobicie samego siebie w boju głównym: większy ciężar (albo słabsza guma) niż kiedykolwiek wcześniej albo więcej powtórzeń na swoim najwyższym ciężarze. Wielkość skoku nie ma znaczenia – +2,5 kg liczy się tak samo jak +10 kg – więc wygrywa ten, kto najczęściej robi krok do przodu, a nie ten, kto zaczynał najniżej. Przy remisie decyduje procent wzrostu siły (pokazany obok). Pierwszy trening z ćwiczeniem to punkt wyjścia. Miesięczny: pobicia z tego miesiąca. Duże skoki liczą się po zatwierdzeniu przez trenera." }
 ];
 let rankSort = "points", relEx = null; const rankPeriod = "month";   // the ranking is monthly only; all-time lives in the Galeria sław
 HZ.rankMonth = (key = "points") => { rankSort = key; if (key === "adj") relEx = "main"; };
-const MONTH_KEYS = ["points", "workouts", "progress", "prs"];
+const MONTH_KEYS = ["points", "workouts", "freq", "progress", "prs"];
 /* motivating line for the participant (monthly general board) */
 HZ.myRankMessage = (rows, meId) => {
   const k = HZ.monthKey(), pts = r => r.m && r.m.k === k ? (r.m.points || 0) : 0;
@@ -1211,7 +1212,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
   const adjOf = r => { const sc = scOf(r); return (relEx === "main" ? sc.main : sc[relEx]) ?? null; };
   const adjCol = ["adj", "Punkty siły", r => adjOf(r) != null ? HZ.fmtKg(adjOf(r)) + " pkt" + (scOf(r).est ? "*" : "") : "–"];
   const monthMode = (opts.period || rankPeriod) === "month" && !strengthView, mk = HZ.monthKey();
-  const field = (r, k) => monthMode && MONTH_KEYS.includes(k) ? (r.m && r.m.k === mk ? (k === "progress" ? (r.m.progress == null ? null : Math.max(0, r.m.progress)) : (r.m[k] || 0)) : (k === "progress" ? null : 0)) : r[k];
+  const field = (r, k) => k === "freq" ? (r.m && r.m.k === mk && r.m.pos ? Math.round(r.m.att / r.m.pos * 1000) + Math.min(r.m.att, 999) / 1000 : null) : monthMode && MONTH_KEYS.includes(k) ? (r.m && r.m.k === mk ? (k === "progress" ? (r.m.progress == null ? null : Math.max(0, r.m.progress)) : (r.m[k] || 0)) : (k === "progress" ? null : 0)) : r[k];
   const baseCols = monthMode ? RANK_COLS.filter(c => MONTH_KEYS.includes(c[0])).map(([k, l, f]) => [k, l, r => f({ ...r, [k]: field(r, k), prs: field(r, "prs") })]) : RANK_COLS;
   const progVal = r => { const bt = field(r, "prs") || 0, pc = field(r, "progress"); return !bt && pc == null ? -Infinity : bt * 1000 + Math.max(0, Math.min(999, pc || 0)); };   // beats first, % breaks ties
   // the sorted column comes right after the name, so it is visible on a phone
