@@ -1710,13 +1710,13 @@ HZ.streakChip = (logs, opts = {}) => {
 /* ---------- participant profile (tap a name): short stats others can see ---------- */
 (function(){
 const { el } = HZ, S = HZ.S;
-const ORDER = [/podci/i, /przysiad/i, /pomp/i, /dip|pompki na por/i, /martwy|deadlift/i, /wyciskanie|bench/i, /handstand|stani/i];
+const ORDER = [/podci/i, /dip|pompki na por/i, /przysiad/i];   // profile shows only the main lifts
 HZ.profileSheet = r => {
   if (!r) return; const row = (HZ.profileRows || []).find(x => x.id === r.id) || r;
   document.querySelectorAll(".psheet-wrap").forEach(n => n.remove());
   const crowns = HZ.crownCount(row.id), cats = HZ.champCats(row.id), k = HZ.monthKey(), mm = row.m && row.m.k === k ? row.m : {};
-  const tops = Object.entries(row.top || {}).map(([id, label]) => ({ ex:HZ.exById(id), label })).filter(x => x.ex && x.ex.name)
-    .sort((a, b) => { const ia = ORDER.findIndex(re => re.test(a.ex.name)), ib = ORDER.findIndex(re => re.test(b.ex.name)); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.ex.name.localeCompare(b.ex.name, "pl"); }).slice(0, 6);
+  const tops = Object.entries(row.top || {}).map(([id, label]) => ({ ex:HZ.exById(id), label })).filter(x => x.ex && x.ex.name && ORDER.some(re => re.test(x.ex.name)))
+    .sort((a, b) => { const ia = ORDER.findIndex(re => re.test(a.ex.name)), ib = ORDER.findIndex(re => re.test(b.ex.name)); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.ex.name.localeCompare(b.ex.name, "pl"); }).slice(0, 3);
   const titles = S.champs.flatMap(d => HZ.CHAMP_CATS.filter(([c]) => ((d.w || {})[c] || []).some(x => x.id === row.id)).map(([, ico, , t]) => `${ico} ${t} – ${HZ.monthName(d.id)}`)).reverse().slice(0, 4);
   const stat = (v, l, cls) => el("div", { class:"ps-stat" + (cls ? " " + cls : "") }, el("b", { text:String(v) }), el("span", { text:l }));
   const close = () => { wrap.classList.add("out"); setTimeout(() => wrap.remove(), 180); document.removeEventListener("keydown", esc); };
