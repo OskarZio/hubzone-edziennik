@@ -1760,9 +1760,10 @@ HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
         p <= 3 ? HZ.medal(p, true) : el("span", { class:"lb-pl", text:String(p) }), avOf(users, r, "av av-sm"),
         el("b", { class:"lb-name", text:r.name || "Uczestnik" }),
         el("span", { class:"lb-meta small", text:`${r.workouts || 0} tr. · 🔥 ${r.longest || r.streak || 0}` }),
+        el("span", { class:"lb-fire" + ((r.streak || 0) >= 3 ? " hot" : ""), title:"Treningi z rzędu", text:`🔥 ${r.streak || 0}` }),
         el("span", { class:"lb-pts", text:`${r.points || 0}` })); })),
     me && place(me) > lim ? el("div", { class:"lb-row tap me", ...prof(users, me) }, el("span", { class:"lb-pl", text:String(place(me)) }), avOf(users, me, "av av-sm"), el("b", { class:"lb-name", text:"Ty" }),
-      el("span", { class:"lb-meta small", text:`${me.workouts || 0} tr.` }), el("span", { class:"lb-pts", text:String(me.points || 0) })) : null);
+      el("span", { class:"lb-meta small", text:`${me.workouts || 0} tr.` }), el("span", { class:"lb-fire", text:`🔥 ${me.streak || 0}` }), el("span", { class:"lb-pts", text:String(me.points || 0) })) : null);
 };
 /* club records (all time) */
 HZ.clubRecords = (rows, users = {}) => {

@@ -893,3 +893,10 @@ button.lb-more{margin-left:auto;flex:none;min-height:34px;padding:4px 12px;borde
 .legend-board.compact .lb-head .small{display:none}
 .legend-board.compact .lb-row,.legend-board.compact .lb-row.p1{padding:5px 8px}
 .legend-board.compact .lb-row.p1 .lb-name,.legend-board.compact .lb-row.p1 .lb-pts{font-size:1rem}
+/* current streak next to the name in the compact all-time board (Ranking tab) */
+.lb-row{grid-template-columns:26px auto 1fr auto auto auto}
+.lb-fire{display:none;font:700 .95rem var(--display);white-space:nowrap;padding:2px 8px;border-radius:999px;background:rgba(255,146,43,.16);color:#c2410c}
+.legend-board.compact .lb-fire{display:inline-block}
+.lb-fire.hot{background:rgba(255,146,43,.3)}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .lb-fire{color:#ffa94d} }
+:root[data-theme="dark"] .lb-fire{color:#ffa94d}
