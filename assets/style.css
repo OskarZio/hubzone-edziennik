@@ -936,3 +936,28 @@ button.lb-more{background:linear-gradient(100deg,#7C3AED,#DB2777)}
 .ps-title{background:linear-gradient(100deg,#7C3AED,#DB2777)}
 .lb-ic,.wc-trophy,.fame-ic{display:inline-flex;line-height:0}
 .cup-ic{line-height:0;filter:none}
+
+/* =====================================================================
+   Fame colours v3: no gradients – one glowing violet, gold for trophies
+   ===================================================================== */
+:root{--glow:#7C3AED;--glow-soft:rgba(124,58,237,.16);--glow-ring:0 0 0 1px rgba(167,139,250,.55),0 0 22px rgba(124,58,237,.45),0 10px 30px -12px rgba(124,58,237,.6)}
+.fame-hero,.wincard,.wincard.live{background:var(--glow)!important;border:1px solid rgba(221,214,254,.45);box-shadow:var(--glow-ring)}
+.wincard::after{display:none}
+.wincard.live{background:#6D28D9!important}
+.fame-hero h2{background:none;-webkit-text-fill-color:#fff;color:#fff;text-shadow:0 0 18px rgba(255,255,255,.35)}
+.fame-stats span,.wc-col{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3)}
+.fame-stats span.me{background:rgba(255,197,61,.25);border-color:rgba(255,197,61,.6)}
+.legend-board{background:var(--surface)!important;background-image:none!important;border:2px solid var(--glow);box-shadow:var(--glow-ring)}
+.legend-board.compact{box-shadow:0 0 0 1px rgba(167,139,250,.4),0 0 16px rgba(124,58,237,.35)}
+.lb-row.p1{background:rgba(255,197,61,.2)}
+.lb-row.p2{background:rgba(173,181,189,.2)}
+.lb-row.p3{background:rgba(205,127,50,.18)}
+button.lb-more,button.fame-link,.ps-title,.ps-title.dyn-t,.unit-sw button[aria-pressed="true"]:last-child{background:var(--glow)!important}
+button.fame-link,button.lb-more{box-shadow:0 0 18px rgba(124,58,237,.5)}
+details.card.how > summary{background:var(--glow);box-shadow:0 0 0 1px rgba(167,139,250,.5),0 0 18px rgba(124,58,237,.5)}
+.hof-chip.top,.dyn.now,.fame-row.first{background:var(--glow-soft)!important;border-color:rgba(124,58,237,.45)}
+.hof-m.now{border-color:var(--glow);box-shadow:0 0 14px rgba(124,58,237,.35)}
+.fame-tl::before{background:var(--glow)}
+.fame-dot{border-color:var(--glow)}
+.fame-m.now .fame-dot{background:#FFC53D;border-color:var(--glow);box-shadow:0 0 10px rgba(124,58,237,.6)}
+.cup{background:rgba(255,197,61,.1);border-color:rgba(255,197,61,.35)}
