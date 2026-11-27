@@ -1601,7 +1601,6 @@ HZ.winnersCard = (opts = {}) => {
   const live = !!opts.live;
   const users = opts.users || {}; const mon = HZ.monthName(d.id).split(" ")[0];
   const card = el("section", { class:"wincard" + (live ? " live" : ""), "aria-label":opts.title || `Zwycięzcy – ${mon}` },
-    el("div", { class:"wc-confetti", "aria-hidden":"true" }, Array.from({ length:18 }, (_, i) => el("i", { style:`--i:${i}` }))),
     el("div", { class:"wc-head" }, el("span", { class:"wc-trophy", "aria-hidden":"true", text:"🏆" }),
       el("div", { class:"stack", style:"gap:0" }, el("b", { class:"wc-title", text:opts.title || `Zwycięzcy – ${mon}` }), el("span", { class:"small", text: live ? "Tak wygląda walka o korony – zwycięzcy zapiszą się po ostatnim dniu miesiąca." : "Brawo! Korona zostaje przy imieniu przez cały miesiąc." })),
       opts.force || opts.noClose ? null : el("button", { type:"button", class:"ghost wc-x", "aria-label":"Zamknij", onclick(e){ HZ.LS.set(key, true); e.currentTarget.closest(".wincard").remove(); }, text:"✕" })),
@@ -1652,7 +1651,6 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => {
   const nxt = (() => { const [y, m] = HZ.monthKey().split("-").map(Number); return new Date(y, m, 1); })();
   const daysLeft = Math.max(0, Math.ceil((nxt - new Date()) / 864e5));
   const hero = el("section", { class:"fame-hero" },
-    el("div", { class:"wc-confetti", "aria-hidden":"true" }, Array.from({ length:14 }, (_, i) => el("i", { style:`--i:${i}` }))),
     el("span", { class:"fame-ic", "aria-hidden":"true", text:"🏛️" }),
     el("h2", { text:"Galeria sław" }),
     el("p", { text:"Zwycięzcy każdego miesiąca w regularności, sile i postępie. Korona zostaje przy imieniu przez cały kolejny miesiąc, a miejsce w galerii – na zawsze." }),
