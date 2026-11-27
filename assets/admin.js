@@ -21,7 +21,9 @@ async function loadAll(){
     HZ.api.templates().then(r => { A.templates = r.data || []; });
     if (HZ.feat("signups")) HZ.api.allSignups().then(r => { A.signups = r.error ? {} : r.data; render(); });
     Promise.all((A.admins || []).map(x => HZ.api.deleteRanking(x.id))).catch(() => {});   // trainers never appear in the ranking
-    if (S.config.rankingEnabled !== false) refreshRanking().then(render).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
+    if (S.config.rankingEnabled !== false) HZ.loadChampions().then(() => refreshRanking()).then(async () => {
+      const saved = await HZ.freezeChampions({ users:[...(A.admins || []), ...A.clients], logs:A.allLogs || [], appr:A.appr || {}, hidden:new Set((A.rankRows || []).filter(r => r.hidden).map(r => r.id)) }).catch(() => 0);
+      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – korony są już widoczne"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
     A.error = null;
   } catch(e){ console.error(e); A.error = "Nie udało się wczytać danych. Sprawdź połączenie i odśwież stronę."; A.checked = true; }
   render();
@@ -58,7 +60,7 @@ function view(){
   const warn = !A.joinCode ? el("div", { class:"notice" }, "Kod klubu nie jest ustawiony, więc konto może założyć każdy, kto zna link. ",
     el("button", { class:"link", onclick(){ A.tab = "settings"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
   if (A.showQr) return [qrScreen()];
-  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
+  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["fame","Galeria sław","Sława"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
 }
 function header(){
   return el("header", { class:"top" }, HZ.brand("e-Dziennik · panel trenera"),
@@ -70,6 +72,7 @@ function body(){
   if (A.tab === "settings") return settingsView();
   if (A.tab === "results") return resultsView();
   if (A.tab === "clients") return clientsView();
+  if (A.tab === "fame") return HZ.hallPage(Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u])), null);
   if (A.tab === "ranking"){
     if (!A.rankRows){ refreshRanking().then(() => render());
       return [HZ.skeleton(2)]; }
@@ -83,7 +86,11 @@ function body(){
     const gaps = A.clients.filter(c => inRank.has(c.id)).map(c => { const cs = c.consent || {};
       const why = [c.sex ? null : "płeć", c.bodyweight ? null : (cs.health || c.manual ? "masa ciała" : "masa ciała (klient musi zaznaczyć zgodę na dane o zdrowiu w Konto albo podać Ci ją ustnie)")].filter(Boolean);
       return why.length ? { c, why } : null; }).filter(Boolean);
+    const um = Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u]));
+    const wc = HZ.winnersCard({ force:true, users:um });
     return [...HZ.rankingView(A.rankRows, null, render, { showHidden:true }),
+      wc ? el("div", { class:"stack", style:"gap:6px" }, el("span", { class:"small muted", text:"Karta zwycięzców – klienci zobaczą ją u góry aplikacji w dniu pierwszego treningu miesiąca:" }), wc) : null,
+      el("button", { class:"fame-link", onclick(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Galeria sław – zwycięzcy miesięcy" }), el("span", { text:"›" })),
       gaps.length ? el("div", { class:"card" }, el("h3", { text:`Wynik siły tylko szacunkowy (${gaps.length})` }),
         el("p", { class:"small muted", text:"Tym osobom brakuje płci lub masy ciała, więc ich punkty siły liczą się średnim przelicznikiem (oznaczone *). Najwięcej tracą na tym kobiety i lżejsze osoby. Uzupełnij dane w karcie klienta albo poproś, żeby wpisali je sami (Konto)." }),
         el("div", { class:"list" }, gaps.map(({ c, why }) => el("div", { class:"row between", style:"flex-wrap:nowrap;gap:8px" },
@@ -269,7 +276,7 @@ function workoutsView(){
     const last = HZ.sortedWorkouts().slice(-1)[0];
     A.editW = { id:null, date:nextFri, title:"", note:"", stations: last ? HZ.clone(last.stations || []).map(s => ({ ...s, id:HZ.uuid() })) : [newStation("main"), newStation("acc")] };
     if (HZ.groupsOn()) A.editW.group = A.group || (last && last.group) || S.config.groups[0].id;
-    render(); }, text:"+ Nowy trening" })), alertsCard(), templatesBar(nextFri)];
+    render(); }, text:"+ Nowy trening" })), HZ.winnersCard({ users:Object.fromEntries((A.rankRows || []).map(u => [u.id, u])) }), alertsCard(), templatesBar(nextFri)];
   if (HZ.groupsOn()) out.push(el("div", { class:"modes", role:"group", "aria-label":"Grupa" },
     [["", "Wszystkie"], ...S.config.groups.map(g => [g.id, g.name])].map(([id, name]) => el("button", { type:"button", "aria-pressed":String((A.group || "") === id), onclick(){ A.group = id; render(); }, text:name }))));
   if (!ws.length) out.push(el("div", { class:"empty", text:"Brak treningów. Dodaj pierwszy piątek, a klienci zobaczą stacje u siebie." }));

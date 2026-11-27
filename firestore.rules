@@ -219,6 +219,12 @@ service cloud.firestore {
         && (request.resource.data.uids.size() < resource.data.uids.size() || seatsOk(wid));
     }
 
+    // Zwycięzcy miesięcy (galeria sław): widzą członkowie klubu, zapisuje panel trenera.
+    match /champions/{k} {
+      allow read: if isMember();
+      allow write: if isAdmin() && k.matches('[0-9]{4}-[0-9]{2}');
+    }
+
     // Ocena techniki: tylko trener.
     match /technique/{id} {
       allow read, write: if isAdmin();

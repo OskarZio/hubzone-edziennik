@@ -49,6 +49,7 @@ async function loadAll(){
       HZ.api.recordsOf(uid).then(r => { C.records = r.data || []; if (C.records.length && C.tab === "progress") render(); });
       if (HZ.feat("signups")) HZ.api.allSignups().then(r => { if (!r.error){ C.signups = r.data; render(); } });
       setTimeout(flushOutbox, 500);
+      if (S.config.rankingEnabled) HZ.loadChampions().then(c => { if (c.length) render(); });
       HZ.applyHolo(); HZ.rirOn = rirOn();
       if (S.config.rankingEnabled && C.profile.consent && C.profile.consent.ranking) HZ.api.ranking().then(r => { if (!r.error){ C.rankRows = r.data; render(); } });
       const mr = await HZ.api.myRanking(uid);
@@ -76,7 +77,7 @@ function view(){
   if (C.error) return [header(), el("div", { class:"empty" }, el("p", { text:C.error }), el("button", { onclick(){ C.loaded = false; render(); loadAll(); }, text:"Spróbuj ponownie" }))];
   if (!C.profile) return [header(), joinCard()];
   if ((C.onb != null && (C.preview || C.onbAccepted)) || (!C.profile.is_admin && (!HZ.consentOk(C.profile) || !onbDone() || C.onb != null))) return [onboarding()];
-  return [header(), HZ.tabBar([["today","Dzisiejszy trening","Trening"],["progress","Postępy"], S.config.rankingEnabled ? ["ranking","Ranking"] : null, S.config.ownEnabled ? ["own","Trening własny","Własny"] : null, ["account","Konto"]].filter(Boolean), C.tab, k => { C.tab = k; render(); }), ...body(), HZ.footer()];
+  return [header(), HZ.tabBar([["today","Dzisiejszy trening","Trening"],["progress","Postępy"], S.config.rankingEnabled ? ["ranking","Ranking"] : null, S.config.rankingEnabled ? ["fame","Galeria sław","Sława"] : null, S.config.ownEnabled ? ["own","Trening własny","Własny"] : null, ["account","Konto"]].filter(Boolean), C.tab, k => { C.tab = k; render(); }), ...body(), HZ.footer()];
 }
 function header(){
   const wid = currentId(); const w = S.workouts.find(x => x.id === wid);
@@ -89,7 +90,8 @@ function header(){
       el("h1", { text: name ? `Cześć, ${name}` : "Cześć!" }),
       el("div", { class:"row" }, w ? el("span", { class:"badge", text:`Trening #${HZ.workoutNo(w.id)}` }) : null,
         C.profile && C.profile.guest ? el("span", { class:"chip", text:"Gość" }) : null,
-        n ? el("span", { class:"small muted", text:`Masz już ${n} ${HZ.plural(n, "zapisany trening", "zapisane treningi", "zapisanych treningów")}` }) : null)));
+        n ? el("span", { class:"small muted", text:`Masz już ${n} ${HZ.plural(n, "zapisany trening", "zapisane treningi", "zapisanych treningów")}` }) : null)),
+    C.logs && C.logs.some(l => l.workout_id && !l.own) ? HZ.streakChip(C.logs) : null);
   return out;
 }
 function updateState(){
@@ -161,7 +163,8 @@ function rankingTab(){
   const inRank = C.rankRows.some(r => r.id === C.session.user.id);
   const nudge = lack.length && inRank ? el("div", { class:"notice warn small", role:"status" }, el("b", { text:"Twój wynik siły jest szacunkowy (*). " }), `Uzupełnij ${lack.map(x => x === "płci" ? "płeć" : "masę ciała").join(" i ")} – wtedy rywalizujesz na równych zasadach. `,
     el("button", { type:"button", class:"link", onclick(){ HZ.rankMonth("adj"); render(); setTimeout(() => { const n = document.getElementById("acc-bw"); if (n) n.scrollIntoView({ block:"center" }); }, 60); }, text:"Uzupełnij teraz" })) : null;
-  return [nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id) })];
+  return [nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id) }),
+    S.champs.length ? el("button", { class:"fame-link", onclick(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Galeria sław – zwycięzcy miesięcy" }), el("span", { text:"›" })) : null];
 }
 function body(){
   if (C.tab !== "today") wake(false);
@@ -174,7 +177,9 @@ function body(){
     ...(C.logs.length ? [document.documentElement.classList.contains("ux-simple") ? null : HZ.progressLegend(), HZ.personalStats(C.logs, "Twoje statystyki", C.appr), ...HZ.progressView(C.logs, "Twoje postępy", "me", render)] : HZ.progressView(C.logs, "Twoje postępy", "me", render))];
   if (C.tab === "own" && S.config.ownEnabled) return ownView();
   if (C.tab === "account") return accountView();
-  return [HZ.announceBar(), crown(), ...todayView(), ...signupCards()];
+  if (C.tab === "fame" && S.config.rankingEnabled){ if (!C.rankRows && !C.rankLoading){ C.rankLoading = true; loadRanking().finally(() => { C.rankLoading = false; }); }
+    return HZ.hallPage(Object.fromEntries((C.rankRows || []).map(u => [u.id, u])), C.session.user.id); }
+  return [HZ.announceBar(), S.config.rankingEnabled ? HZ.winnersCard({ users:Object.fromEntries((C.rankRows || []).map(u => [u.id, u])) }) : null, crown(), ...todayView(), ...signupCards()];
 }
 async function saveGoals(goals){ const { error } = await HZ.api.setGoals(C.session.user.id, goals);
   if (error){ toast(error.code === "permission-denied" ? "Nie udało się zapisać: trener musi zaktualizować reguły bazy." : HZ.dbError(error)); return; }
