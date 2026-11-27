@@ -159,9 +159,10 @@ function crown(){
 function rankingTab(){
   if (!C.rankRows){ loadRanking(); return [HZ.skeleton(2)]; }
   const lack = [C.profile && C.profile.sex ? null : "płci", C.profile && C.profile.bodyweight ? null : "masy ciała"].filter(Boolean);
-  const prompt = lack.length ? bwForm(`Brakuje: ${lack.join(" i ")}. Bez tego Twoje punkty siły są liczone „na oko” (średnia dla obu płci i 75 kg) i mogą być zaniżone – szczególnie u kobiet i lżejszych osób. Inni zobaczą tylko punkty, nie Twoją wagę.`) : null;
+  const isAdmin = !!(C.profile && C.profile.is_admin);
+  const prompt = lack.length && !isAdmin ? bwForm(`Brakuje: ${lack.join(" i ")}. Bez tego Twoje punkty siły są liczone „na oko” (średnia dla obu płci i 75 kg) i mogą być zaniżone – szczególnie u kobiet i lżejszych osób. Inni zobaczą tylko punkty, nie Twoją wagę.`) : null;
   const inRank = C.rankRows.some(r => r.id === C.session.user.id);
-  const nudge = lack.length && inRank ? el("div", { class:"notice warn small", role:"status" }, el("b", { text:"Twój wynik siły jest szacunkowy (*). " }), `Uzupełnij ${lack.map(x => x === "płci" ? "płeć" : "masę ciała").join(" i ")} – wtedy rywalizujesz na równych zasadach. `,
+  const nudge = lack.length && inRank && !isAdmin ? el("div", { class:"notice warn small", role:"status" }, el("b", { text:"Twój wynik siły jest szacunkowy (*). " }), `Uzupełnij ${lack.map(x => x === "płci" ? "płeć" : "masę ciała").join(" i ")} – wtedy rywalizujesz na równych zasadach. `,
     el("button", { type:"button", class:"link", onclick(){ HZ.rankMonth("adj"); render(); setTimeout(() => { const n = document.getElementById("acc-bw"); if (n) n.scrollIntoView({ block:"center" }); }, 60); }, text:"Uzupełnij teraz" })) : null;
   const um = Object.fromEntries(C.rankRows.map(u => [u.id, u]));
   return [nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id),

@@ -977,3 +977,11 @@ details.card.how > summary{background:var(--glow);box-shadow:0 0 0 1px rgba(167,
 .fame-stats b{font-size:1.05rem}
 .fame-stats small{font-size:.72rem;color:var(--muted);opacity:1}
 .fame-next{background:none!important;padding:0;color:var(--muted);font-weight:600}
+/* calm: plain buttons under the ranking, more breathing room */
+details.card.how{margin-top:22px}
+details.card.how > summary{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--line);box-shadow:none!important;font-weight:600}
+details.card.how > summary::after{color:var(--muted)!important}
+details.card.how > summary b{font-weight:600}
+details.card.how + .card, details.card.how ~ p{margin-top:14px}
+button.fame-link{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--line)!important;box-shadow:none!important;margin-top:28px;font-weight:600}
+button.fame-link span:last-child{color:var(--muted)}
