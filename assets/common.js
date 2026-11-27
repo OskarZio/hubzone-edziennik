@@ -1236,6 +1236,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
       strengthView && relEx === "main" ? el("p", { class:"small muted", text:"Razem = suma punktów z: " + [...mainIds].map(id => (HZ.exById(id) || {}).name).filter(Boolean).join(" + ") + ". Kto nie robił któregoś boju, dostaje za niego 0." }) : null,
       exSel, podium,
       me && me.place !== "–" ? el("p", { class:"small", text:`Twoje miejsce: ${me.place} z ${placed.filter(x => x.place !== "–").length}` }) : null),
+    opts.afterPodium || null,
     el("div", { class:"card" }, el("h3", { text: strengthView ? "Tabela" : monthMode ? `Tabela – ${HZ.monthName(mk)}` : "Tabela – cały czas" }),
       el("div", { class:"tablewrap" }, el("table", { class:"rank" },
         el("thead", {}, el("tr", {}, el("th", { text:"#" }), el("th", { text:"Imię" }),
