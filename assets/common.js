@@ -1203,7 +1203,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
   const scOf = r => r.sc || (r._sc = r._sc || scOld(r));
   const adjOf = r => { const sc = scOf(r); return (relEx === "main" ? sc.main : sc[relEx]) ?? null; };
   const adjCol = ["adj", "Punkty siły", r => adjOf(r) != null ? HZ.fmtKg(adjOf(r)) + " pkt" + (scOf(r).est ? "*" : "") : "–"];
-  const monthMode = rankPeriod === "month" && !strengthView, mk = HZ.monthKey();
+  const monthMode = (opts.period || rankPeriod) === "month" && !strengthView, mk = HZ.monthKey();
   const field = (r, k) => monthMode && MONTH_KEYS.includes(k) ? (r.m && r.m.k === mk ? (k === "progress" ? (r.m.progress == null ? null : Math.max(0, r.m.progress)) : (r.m[k] || 0)) : (k === "progress" ? null : 0)) : r[k];
   const baseCols = monthMode ? RANK_COLS.filter(c => MONTH_KEYS.includes(c[0])).map(([k, l, f]) => [k, l, r => f({ ...r, [k]: field(r, k), prs: field(r, "prs") })]) : RANK_COLS;
   const progVal = r => { const bt = field(r, "prs") || 0, pc = field(r, "progress"); return !bt && pc == null ? -Infinity : bt * 1000 + Math.max(0, Math.min(999, pc || 0)); };   // beats first, % breaks ties
@@ -1229,10 +1229,9 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
     [...(mainIds.size ? [["main", "Razem"]] : []), ...tabIds.map(id => [id, HZ.exById(id).name])].map(([id, t]) => el("button", { type:"button", "data-ex":id, "aria-pressed":String(relEx === id),
       onclick(){ relEx = id; rerender(); }, text:t }))) : null;
   return [opts.message ? HZ.motivationBox(opts.message) : null, el("div", { class:"card" },
-      strengthView ? null : el("span", { class:"small muted", text:`📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Wyniki wszech czasów znajdziesz w Galerii sław.` }),
+      strengthView ? null : el("span", { class:"small muted", text: monthMode ? `📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Ranking ogólny jest w zakładce Sława.` : "♾️ Ranking ogólny – wszystkie treningi od początku." }),
       el("div", { class:"modes big", role:"group", "aria-label":"Rodzaj rankingu" },
         BOARDS.map(b => el("button", { type:"button", "aria-pressed":String(rankSort === b.key || (b.key === "rel" && (rankSort === "kg" || rankSort === "adj"))), onclick(){ rankSort = b.key === "rel" ? "adj" : b.key; rerender(); }, text:b.label }))),
-      el("p", { class:"small muted", text: board ? board.desc + (rankSort === "kg" ? " Teraz posortowane po samym ciężarze." : "") : `Posortowano według: ${col[1]}. Kliknij nagłówek tabeli, aby zmienić.` }),
       opts.relPrompt && strengthView ? opts.relPrompt : null,
       strengthView && relEx === "main" ? el("p", { class:"small muted", text:"Razem = suma punktów z: " + [...mainIds].map(id => (HZ.exById(id) || {}).name).filter(Boolean).join(" + ") + ". Kto nie robił któregoś boju, dostaje za niego 0." }) : null,
       exSel, podium,
@@ -1244,6 +1243,9 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
         el("tbody", {}, placed.map(({ r, place }) => el("tr", { class:"tap" + (r.id === meId ? " me" : ""), tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet(r); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet(r); } },
           el("td", {}, typeof place === "number" && place <= 3 ? HZ.medal(place, true) : String(place)), el("td", {}, el("span", { class:"rk-name" }, HZ.avatar(r, "av av-sm"), el("span", { text:(r.name || "Uczestnik") + (r.hidden ? " (ukryty)" : "") }))),
           cols.map(([k,, f]) => el("td", { class: k === rankSort ? "on" : null, text:f(r) }))))))),
+      null),
+    el("details", { class:"card how" }, el("summary", {}, el("span", { class:"how-ic", "aria-hidden":"true", text:"💡" }), el("b", { text: rankSort === "points" ? "Jak liczone są punkty regularności?" : rankSort === "progress" ? "Jak liczone są punkty postępu?" : strengthView ? "Jak liczone są punkty siły?" : "Jak liczone są punkty?" })),
+      el("p", { class:"small muted", text: board ? board.desc + (rankSort === "kg" ? " Teraz posortowane po samym ciężarze." : "") : `Posortowano według: ${col[1]}. Kliknij nagłówek tabeli, aby zmienić.` }),
       strengthView ? el("p", { class:"small muted", text:"* wynik szacunkowy – brak wpisanej wagi lub płci (liczony dla przeciętnej wagi); wpisz je w Konto, żeby był dokładny. Punkty siły: ciężar × współczynnik masy ciała i płci (IPF GL) × wiek – wymagają wpisanej wagi i płci (Konto). % MC: ciężar jako procent masy ciała; przy podciąganiu i dipach „MC +X%” = masa ciała + X% dociążenia. Ciężar: najlepszy ciężar roboczy (Razem: suma). Kliknij nagłówek kolumny, żeby zmienić sortowanie." }) :
 el("p", { class:"small muted", text:`Punkty: za regularność (trening z grupą + seria piątków z rzędu). Postęp: punkt za każde pobicie siebie w boju głównym (większy ciężar, słabsza guma albo więcej powtórzeń na najwyższym ciężarze); przy remisie decyduje % wzrostu siły. Seria: piątki z rzędu. Tonaż: ciężar × powtórzenia. Kliknij nagłówek kolumny, żeby zmienić sortowanie.` }))];
 };
@@ -1613,7 +1615,7 @@ HZ.winnersCard = (opts = {}) => {
   const live = !!opts.live;
   const users = opts.users || {}; const mon = HZ.monthName(d.id).split(" ")[0];
   const card = el("section", { class:"wincard" + (live ? " live" : ""), "aria-label":opts.title || `Zwycięzcy – ${mon}` },
-    el("div", { class:"wc-head" }, el("span", { class:"wc-trophy", "aria-hidden":"true", text:"🏆" }),
+    el("div", { class:"wc-head" }, el("span", { class:"wc-trophy" }, HZ.trophy(46)),
       el("div", { class:"stack", style:"gap:0" }, el("b", { class:"wc-title", text:opts.title || `Zwycięzcy – ${mon}` }), el("span", { class:"small", text: live ? "Tak wygląda walka o korony – zwycięzcy zapiszą się po ostatnim dniu miesiąca." : "Brawo! Korona zostaje przy imieniu przez cały miesiąc." })),
       opts.force || opts.noClose ? null : el("button", { type:"button", class:"ghost wc-x", "aria-label":"Zamknij", onclick(e){ HZ.LS.set(key, true); e.currentTarget.closest(".wincard").remove(); }, text:"✕" })),
     el("div", { class:"wc-cols" }, CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || [];
@@ -1654,7 +1656,9 @@ HZ.liveChampDoc = rows => { const k = HZ.monthKey(), mm = r => r.m && r.m.k === 
   return { id:k, live:true, w:{ points: top(r => mm(r).points || 0, r => `${mm(r).points} pkt`),
     adj: top(r => (r.sc && r.sc.main) || 0, r => `${r.sc.main} pkt siły`),
     progress: top(r => (mm(r).prs || 0) * 1000 + Math.max(0, Math.min(999, mm(r).progress || 0)), r => `${mm(r).prs || 0} ${HZ.plural(mm(r).prs || 0, "pobicie", "pobicia", "pobić")}` + (mm(r).progress > 0 ? ` · +${String(mm(r).progress).replace(".", ",")}%` : "")) } }; };
-HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRows = rows;
+HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (rows) HZ.profileRows = rows;
+  const general = rows && rerender ? [el("div", { class:"fame-sec" }, el("span", { "aria-hidden":"true", text:"♾️" }), el("b", { text:"Ranking ogólny" }), el("span", { class:"small muted", text:"od pierwszego treningu" })),
+    ...HZ.rankingView(rows, meId, rerender, { period:"all" })] : [];
   const open = x => ({ role:"button", tabindex:"0", title:"Pokaż profil", onclick(e){ e.stopPropagation(); HZ.profileSheet({ ...(users[x.id] || {}), ...x, name:(users[x.id] || {}).name || x.name }); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet({ ...(users[x.id] || {}), ...x }); } });
   const months = [...S.champs].filter(d => CATS.some(([k]) => ((d.w || {})[k] || []).length)).reverse();
   const av = (x, cls = "av av-sm") => HZ.avatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, cls);
@@ -1664,7 +1668,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRo
   const nxt = (() => { const [y, m] = HZ.monthKey().split("-").map(Number); return new Date(y, m, 1); })();
   const daysLeft = Math.max(0, Math.ceil((nxt - new Date()) / 864e5));
   const hero = el("section", { class:"fame-hero" },
-    el("span", { class:"fame-ic", "aria-hidden":"true", text:"🏛️" }),
+    el("span", { class:"fame-ic" }, HZ.trophy(64)),
     el("h2", { text:"Galeria sław" }),
     el("p", { text:"Zwycięzcy każdego miesiąca w regularności, sile i postępie. Korona zostaje przy imieniu przez cały kolejny miesiąc, a miejsce w galerii – na zawsze." }),
     el("div", { class:"fame-stats" },
@@ -1674,7 +1678,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRo
     el("span", { class:"fame-next", text:`Do końca ${["stycznia","lutego","marca","kwietnia","maja","czerwca","lipca","sierpnia","września","października","listopada","grudnia"][Number(HZ.monthKey().slice(5)) - 1]} ${HZ.plural(daysLeft, "został", "zostały", "zostało")} ${daysLeft} ${HZ.plural(daysLeft, "dzień", "dni", "dni")} – walcz o koronę!` }));
   const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
   const liveCard = liveDoc ? HZ.winnersCard({ force:true, live:true, doc:liveDoc, users, title:`Trwa walka: ${mon}` }) : null;
-  if (!months.length) return [hero, HZ.allTimeBoard(rows, meId, users), liveCard, HZ.clubRecords(rows, users), liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
+  if (!months.length) return [hero, HZ.allTimeBoard(rows, meId, users), liveCard, ...general, HZ.clubRecords(rows, users), liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
     el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Galeria uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];
   const kings = HZ.winnersCard({ force:true, users, noClose:true, title: now.id === HZ.prevMonthKey() ? `Obecni królowie – ${HZ.monthName(now.id).split(" ")[0]}` : `Ostatni zwycięzcy – ${HZ.monthName(now.id)}` });
@@ -1691,7 +1695,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null) => { if (rows) HZ.profileRo
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [hero, HZ.allTimeBoard(rows, meId, users), liveCard, kings, HZ.clubRecords(rows, users), HZ.dynastyCard(users), board, timeline];
+  return [hero, HZ.allTimeBoard(rows, meId, users), liveCard, kings, ...general, HZ.clubRecords(rows, users), HZ.dynastyCard(users), board, timeline];
 };
 })();
 
@@ -1709,13 +1713,13 @@ HZ.streakChip = (logs, opts = {}) => {
 /* ---------- participant profile (tap a name): short stats others can see ---------- */
 (function(){
 const { el } = HZ, S = HZ.S;
-const ORDER = [/podci/i, /dip|pompki na por/i, /przysiad/i];   // profile shows only the main lifts
+const ORDER = [/^\s*podci[aą]g/i, /^\s*dip/i, /^\s*przysiad/i];   // profile shows only the 3 main lifts: Podciąganie, Dip, Przysiad (not variants like "Negatyw podciągnięcie")
 HZ.profileSheet = r => {
   if (!r) return; const row = (HZ.profileRows || []).find(x => x.id === r.id) || r;
   document.querySelectorAll(".psheet-wrap").forEach(n => n.remove());
   const crowns = HZ.crownCount(row.id), cats = HZ.champCats(row.id), k = HZ.monthKey(), mm = row.m && row.m.k === k ? row.m : {};
   const tops = Object.entries(row.top || {}).map(([id, label]) => ({ ex:HZ.exById(id), label })).filter(x => x.ex && x.ex.name && ORDER.some(re => re.test(x.ex.name)))
-    .sort((a, b) => { const ia = ORDER.findIndex(re => re.test(a.ex.name)), ib = ORDER.findIndex(re => re.test(b.ex.name)); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.ex.name.localeCompare(b.ex.name, "pl"); }).slice(0, 3);
+    .sort((a, b) => { const ia = ORDER.findIndex(re => re.test(a.ex.name)), ib = ORDER.findIndex(re => re.test(b.ex.name)); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.ex.name.localeCompare(b.ex.name, "pl"); }).filter((x, i, arr) => arr.findIndex(y => ORDER.findIndex(re => re.test(y.ex.name)) === ORDER.findIndex(re => re.test(x.ex.name))) === i).slice(0, 3);   // one per lift
   const titles = S.champs.flatMap(d => HZ.CHAMP_CATS.filter(([c]) => ((d.w || {})[c] || []).some(x => x.id === row.id)).map(([, ico, , t]) => `${ico} ${t} – ${HZ.monthName(d.id)}`)).reverse().slice(0, 4);
   const stat = (v, l, cls) => el("div", { class:"ps-stat" + (cls ? " " + cls : "") }, el("b", { text:String(v) }), el("span", { text:l }));
   const close = () => { wrap.classList.add("out"); setTimeout(() => wrap.remove(), 180); document.removeEventListener("keydown", esc); };
@@ -1752,7 +1756,7 @@ HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
   if (!vis.length) return null; const lim = opts.limit || 10, place = r => 1 + vis.filter(x => (x.points || 0) > (r.points || 0)).length;
   const me = meId ? vis.find(r => r.id === meId) : null, list = vis.slice(0, lim);
   return el("section", { class:"legend-board" + (opts.compact ? " compact" : "") },
-    el("div", { class:"lb-head" }, el("span", { class:"lb-ic", "aria-hidden":"true", text:"🏆" }),
+    el("div", { class:"lb-head" }, el("span", { class:"lb-ic" }, HZ.trophy(opts.compact ? 30 : 40)),
       el("div", { class:"stack", style:"gap:1px" }, el("b", { class:"lb-title", text:"Regularność wszech czasów" }), el("span", { class:"small", text:"Najważniejsza tabela klubu – liczy się każdy trening od początku i serie 🔥" })),
       opts.onMore ? el("button", { type:"button", class:"lb-more", onclick:opts.onMore, text:"Galeria ›" }) : null),
     el("div", { class:"lb-list" }, list.map(r => { const p = place(r);
@@ -1807,8 +1811,21 @@ HZ.trophyCase = uid => { const cups = []; for (const d of [...S.champs].reverse(
   const dyn = HZ.dynastyTitles(uid);
   return el("div", { class:"card trophies" }, el("div", { class:"row between" }, el("h3", { text:"🏆 Gablota trofeów" }), el("span", { class:"small muted", text: cups.length ? `${cups.length} ${HZ.plural(cups.length, "korona", "korony", "koron")}` : "" })),
     dyn.length ? el("div", { class:"stack", style:"gap:4px" }, dyn.map(t => el("span", { class:"ps-title", text:t }))) : null,
-    cups.length ? el("div", { class:"shelf" }, cups.map(c => el("div", { class:"cup" }, el("span", { class:"cup-ic", "aria-hidden":"true", text:"🏆" }), el("span", { class:"cup-cat", text:c.ico }),
+    cups.length ? el("div", { class:"shelf" }, cups.map(c => el("div", { class:"cup" }, el("span", { class:"cup-ic" }, HZ.trophy(48)), el("span", { class:"cup-cat", text:c.ico }),
       el("b", { text:c.t }), el("span", { class:"small muted", text:HZ.monthName(c.m) }), c.v ? el("span", { class:"small", text:c.v }) : null))) :
       el("div", { class:"shelf empty" }, el("span", { class:"cup ghost-cup", "aria-hidden":"true", text:"🏆" }), el("span", { class:"small muted", text:"Twoja gablota czeka na pierwszą koronę. Wygraj miesiąc w regularności, sile albo postępie!" })));
 };
 })();
+
+/* ---------- drawn trophy (gold gradient, crisp at any size) ---------- */
+HZ.trophy = (size = 40, cls = "trophy-svg") => { const NS = "http://www.w3.org/2000/svg", sv = document.createElementNS(NS, "svg"), id = "tg" + Math.random().toString(36).slice(2, 7);
+  sv.setAttribute("viewBox", "0 0 64 64"); sv.setAttribute("width", size); sv.setAttribute("height", size); sv.setAttribute("aria-hidden", "true"); sv.setAttribute("class", cls);
+  sv.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF3B0"/><stop offset=".35" stop-color="#FFD43B"/><stop offset=".7" stop-color="#F59F00"/><stop offset="1" stop-color="#B86B00"/></linearGradient>
+    <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5C3D1E"/><stop offset="1" stop-color="#2E1E0F"/></linearGradient></defs>
+    <path d="M18 8h28v14c0 9-6.3 16-14 16s-14-7-14-16z" fill="url(#${id})" stroke="#8A5A00" stroke-width="1.5"/>
+    <path d="M18 12H9.5c0 8 3.6 13.5 10.8 14.6M46 12h8.5c0 8-3.6 13.5-10.8 14.6" fill="none" stroke="url(#${id})" stroke-width="4" stroke-linecap="round"/>
+    <path d="M28.5 38h7l1.5 9h-10z" fill="url(#${id})" stroke="#8A5A00" stroke-width="1.2"/>
+    <rect x="19" y="47" width="26" height="9" rx="2.5" fill="url(#${id}b)"/><rect x="24" y="50" width="16" height="3" rx="1.5" fill="url(#${id})"/>
+    <path d="M24 13c0 6 1.5 11 5 14" fill="none" stroke="#FFFBE6" stroke-width="2.5" stroke-linecap="round" opacity=".75"/>
+    <path d="M32 14.5l1.9 3.9 4.3.6-3.1 3 .7 4.3-3.8-2-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="#FFFBE6" opacity=".9"/>`;
+  return sv; };

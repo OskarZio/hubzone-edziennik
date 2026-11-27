@@ -164,7 +164,8 @@ function rankingTab(){
   const nudge = lack.length && inRank ? el("div", { class:"notice warn small", role:"status" }, el("b", { text:"Twój wynik siły jest szacunkowy (*). " }), `Uzupełnij ${lack.map(x => x === "płci" ? "płeć" : "masę ciała").join(" i ")} – wtedy rywalizujesz na równych zasadach. `,
     el("button", { type:"button", class:"link", onclick(){ HZ.rankMonth("adj"); render(); setTimeout(() => { const n = document.getElementById("acc-bw"); if (n) n.scrollIntoView({ block:"center" }); }, 60); }, text:"Uzupełnij teraz" })) : null;
   const um = Object.fromEntries(C.rankRows.map(u => [u.id, u]));
-  return [nudge, HZ.allTimeBoard(C.rankRows, C.session.user.id, um, { limit:3, compact:true, onMore(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }), ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id) }),
+  return [nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id) }),
+    HZ.allTimeBoard(C.rankRows, C.session.user.id, um, { limit:3, compact:true, onMore(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }),
     S.champs.length ? el("button", { class:"fame-link", onclick(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Galeria sław – zwycięzcy miesięcy" }), el("span", { text:"›" })) : null];
 }
 function body(){
@@ -179,7 +180,7 @@ function body(){
   if (C.tab === "own" && S.config.ownEnabled) return ownView();
   if (C.tab === "account") return accountView();
   if (C.tab === "fame" && S.config.rankingEnabled){ if (!C.rankRows && !C.rankLoading){ C.rankLoading = true; loadRanking().finally(() => { C.rankLoading = false; }); }
-    return HZ.hallPage(Object.fromEntries((C.rankRows || []).map(u => [u.id, u])), C.session.user.id, C.rankRows); }
+    return HZ.hallPage(Object.fromEntries((C.rankRows || []).map(u => [u.id, u])), C.session.user.id, C.rankRows, render); }
   return [HZ.announceBar(), S.config.rankingEnabled ? HZ.winnersCard({ users:Object.fromEntries((C.rankRows || []).map(u => [u.id, u])) }) : null, crown(), ...todayView(), ...signupCards()];
 }
 async function saveGoals(goals){ const { error } = await HZ.api.setGoals(C.session.user.id, goals);

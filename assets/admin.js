@@ -72,7 +72,7 @@ function body(){
   if (A.tab === "settings") return settingsView();
   if (A.tab === "results") return resultsView();
   if (A.tab === "clients") return clientsView();
-  if (A.tab === "fame") return HZ.hallPage(Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u])), null, A.rankRows);
+  if (A.tab === "fame") return HZ.hallPage(Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u])), null, A.rankRows, render);
   if (A.tab === "ranking"){
     if (!A.rankRows){ refreshRanking().then(() => render());
       return [HZ.skeleton(2)]; }
@@ -88,7 +88,7 @@ function body(){
       return why.length ? { c, why } : null; }).filter(Boolean);
     const um = Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u]));
     const wc = HZ.winnersCard({ force:true, users:um });
-    return [HZ.allTimeBoard(A.rankRows, null, um, { limit:3, compact:true, onMore(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }), ...HZ.rankingView(A.rankRows, null, render, { showHidden:true }),
+    return [...HZ.rankingView(A.rankRows, null, render, { showHidden:true }), HZ.allTimeBoard(A.rankRows, null, um, { limit:3, compact:true, onMore(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }),
       wc ? el("div", { class:"stack", style:"gap:6px" }, el("span", { class:"small muted", text:"Karta zwycięzców – klienci zobaczą ją u góry aplikacji w dniu pierwszego treningu miesiąca:" }), wc) : null,
       el("button", { class:"fame-link", onclick(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Galeria sław – zwycięzcy miesięcy" }), el("span", { text:"›" })),
       gaps.length ? el("div", { class:"card" }, el("h3", { text:`Wynik siły tylko szacunkowy (${gaps.length})` }),
