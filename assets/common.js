@@ -1703,7 +1703,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [hero, board0, liveCard, kings, HZ.clubRecords(rows, users), HZ.dynastyCard(users), board, timeline];
+  return [hero, board0, liveCard, kings, HZ.clubRecords(rows, users), board, timeline];
 };
 })();
 
@@ -1737,7 +1737,7 @@ HZ.profileSheet = r => {
     el("div", { class:"ps-head" }, el("span", { class:"ps-av" }, HZ.avatar(row, "av av-xl"), crowns ? el("span", { class:"ps-crown", "aria-hidden":"true", text:"👑" }) : null),
       el("h2", { text:row.name || "Uczestnik" }),
       cats.length ? el("span", { class:"ps-title", text:cats.join(" · ") }) : null,
-      HZ.dynastyTitles ? HZ.dynastyTitles(row.id).slice(0, 2).map(t => el("span", { class:"ps-title dyn-t", text:t })) : null),
+      null),
     el("div", { class:"ps-stats" },
       stat(`${crowns}× 👑`, HZ.plural(crowns, "korona", "korony", "koron"), crowns ? "gold" : ""),
       stat(`🔥 ${row.streak || 0}`, `z rzędu · rekord ${row.longest || row.streak || 0}`),
@@ -1824,7 +1824,7 @@ HZ.dynastyCard = (users = {}) => { const ds = HZ.dynasties();
 };
 /* trophy case (client's own "Postępy") */
 HZ.trophyCase = uid => { const cups = []; for (const d of [...S.champs].reverse()) for (const [k, ico, , t] of CATS) if (((d.w || {})[k] || []).some(x => x.id === uid)) cups.push({ ico, t, m:d.id, v:(((d.w || {})[k] || []).find(x => x.id === uid) || {}).v });
-  const dyn = HZ.dynastyTitles(uid);
+  const dyn = [];
   return el("div", { class:"card trophies" }, el("div", { class:"row between" }, el("h3", { text:"🏆 Gablota trofeów" }), el("span", { class:"small muted", text: cups.length ? `${cups.length} ${HZ.plural(cups.length, "korona", "korony", "koron")}` : "" })),
     dyn.length ? el("div", { class:"stack", style:"gap:4px" }, dyn.map(t => el("span", { class:"ps-title", text:t }))) : null,
     cups.length ? el("div", { class:"shelf" }, cups.map(c => el("div", { class:"cup" }, el("span", { class:"cup-ic", "aria-hidden":"true", text:"🏆" }), el("span", { class:"cup-cat", text:c.ico }),
