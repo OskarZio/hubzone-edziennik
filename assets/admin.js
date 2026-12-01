@@ -23,7 +23,7 @@ async function loadAll(){
     Promise.all((A.admins || []).map(x => HZ.api.deleteRanking(x.id))).catch(() => {});   // trainers never appear in the ranking
     if (S.config.rankingEnabled !== false) HZ.loadChampions().then(() => refreshRanking()).then(async () => {
       const saved = await HZ.freezeChampions({ users:[...(A.admins || []), ...A.clients], logs:A.allLogs || [], appr:A.appr || {}, hidden:new Set((A.rankRows || []).filter(r => r.hidden).map(r => r.id)) }).catch(() => 0);
-      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – korony są już widoczne"); else if (HZ.champErr) toast("Nie udało się zapisać zwycięzców miesiąca – zaktualizuj reguły bazy (u.py)"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
+      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – korony są już widoczne"); else if (HZ.champErr) toast("Nie udało się zapisać zwycięzców miesiąca – zaktualizuj reguły bazy (Ustawienia → Zaawansowane → Reguły bazy)"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
     A.error = null;
   } catch(e){ console.error(e); A.error = "Nie udało się wczytać danych. Sprawdź połączenie i odśwież stronę."; A.checked = true; }
   render();
@@ -60,7 +60,7 @@ function view(){
   const warn = !A.joinCode ? el("div", { class:"notice" }, "Kod klubu nie jest ustawiony, więc konto może założyć każdy, kto zna link. ",
     el("button", { class:"link", onclick(){ A.tab = "settings"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
   if (A.showQr) return [qrScreen()];
-  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["fame","Galeria sław","Korony"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
+  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["fame","Galeria sław","Legendy"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
 }
 function header(){
   return el("header", { class:"top" }, HZ.brand("e-Dziennik · panel trenera"),
@@ -238,7 +238,7 @@ function settingsView(){
   return [ideasCard(), announceCard(), exCard, bandCard, save, featCard(), rankCard,
     el("details", { class:"card adv", open: A.advOpen ? true : null, ontoggle(e){ A.advOpen = e.target.open; } },
       el("summary", {}, el("b", { text:"Zaawansowane i rzadko używane" }), el("span", { class:"small muted", text:" – kod klubu, goście, kopia zapasowa, wygląd" })),
-      el("div", { class:"stack", style:"gap:14px;margin-top:12px" }, backupCard(), codeCard, guestCard, ownCard, guideCard, HZ.progressLegend(), HZ.themeCard(render), HZ.installCard(render, { title:"Panel trenera jako aplikacja" })))];
+      el("div", { class:"stack", style:"gap:14px;margin-top:12px" }, rulesCard(), backupCard(), codeCard, guestCard, ownCard, guideCard, HZ.progressLegend(), HZ.themeCard(render), HZ.installCard(render, { title:"Panel trenera jako aplikacja" })))];
 }
 /* exercise categories (e.g. Weightlifting, Handstand): sorted lists, every exercise still available everywhere */
 const exCats = list => [...new Set(list.map(e => (e.cat || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pl"));
@@ -804,6 +804,19 @@ function customCard(c){
 
 /* ---------- client features (simple by default; more for advanced clients) ---------- */
 /* full backup (JSON) + every result as a spreadsheet */
+/* database rules: link to Google Cloud Shell + the one command to paste there */
+const RULES_CMD = "curl -sL oskarzio.github.io/hubzone-edziennik/u.py | python3";
+function rulesCard(){
+  const copy = async () => { try { await navigator.clipboard.writeText(RULES_CMD); toast("Skopiowano – wklej w Cloud Shell i naciśnij Enter"); }
+    catch(e){ const i = document.getElementById("rules-cmd"); if (i){ i.select(); document.execCommand("copy"); toast("Skopiowano"); } } };
+  return el("div", { class:"card" },
+    el("h3", { text:"🛠️ Reguły bazy (aktualizacja)" }),
+    el("p", { class:"small muted", text:"Gdy aplikacja prosi o aktualizację reguł (np. nie zapisują się zwycięzcy miesiąca): 1) skopiuj komendę, 2) otwórz Google Cloud Shell, 3) wklej i naciśnij Enter." }),
+    el("input", { id:"rules-cmd", readonly:true, value:RULES_CMD, style:"font-family:ui-monospace,monospace;font-size:.85rem", onclick(e){ e.target.select(); } }),
+    el("div", { class:"row", style:"gap:8px;flex-wrap:wrap" },
+      el("button", { class:"primary", onclick:copy, text:"📋 Skopiuj komendę" }),
+      el("a", { class:"btn", href:"https://shell.cloud.google.com/?show=terminal", target:"_blank", rel:"noopener", text:"Otwórz Google Cloud Shell ↗" })));
+}
 function backupCard(){
   return el("div", { class:"card" }, el("h3", { text:"Kopia zapasowa i eksport" }),
     el("p", { class:"small muted", text:"Kopia zapasowa zawiera wszystkie dane aplikacji (bez kodu klubu). Przechowuj ją bezpiecznie – są w niej dane klientów." }),
