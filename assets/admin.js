@@ -60,7 +60,7 @@ function view(){
   const warn = !A.joinCode ? el("div", { class:"notice" }, "Kod klubu nie jest ustawiony, więc konto może założyć każdy, kto zna link. ",
     el("button", { class:"link", onclick(){ A.tab = "settings"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
   if (A.showQr) return [qrScreen()];
-  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["fame","Galeria sław","Legendy"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
+  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["fame","Tabela"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
 }
 function header(){
   return el("header", { class:"top" }, HZ.brand("e-Dziennik · panel trenera"),
@@ -90,7 +90,7 @@ function body(){
     const wc = HZ.winnersCard({ force:true, users:um });
     return [...HZ.rankingView(A.rankRows, null, render, { showHidden:true, afterPodium:HZ.allTimeBoard(A.rankRows, null, um, { limit:3, compact:true, onMore(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }) }),
       wc ? el("div", { class:"stack", style:"gap:6px" }, el("span", { class:"small muted", text:"Karta zwycięzców – klienci zobaczą ją u góry aplikacji w dniu pierwszego treningu miesiąca:" }), wc) : null,
-      el("button", { class:"fame-link", onclick(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Galeria sław – zwycięzcy miesięcy" }), el("span", { text:"›" })),
+      el("button", { class:"fame-link", onclick(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Tabela – zwycięzcy miesięcy" }), el("span", { text:"›" })),
       gaps.length ? el("div", { class:"card" }, el("h3", { text:`Wynik siły tylko szacunkowy (${gaps.length})` }),
         el("p", { class:"small muted", text:"Tym osobom brakuje płci lub masy ciała, więc ich punkty siły liczą się średnim przelicznikiem (oznaczone *). Najwięcej tracą na tym kobiety i lżejsze osoby. Uzupełnij dane w karcie klienta albo poproś, żeby wpisali je sami (Konto)." }),
         el("div", { class:"list" }, gaps.map(({ c, why }) => el("div", { class:"row between", style:"flex-wrap:nowrap;gap:8px" },

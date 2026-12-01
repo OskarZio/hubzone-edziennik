@@ -1638,7 +1638,7 @@ HZ.hallOfFame = (users = {}) => {
   const months = [...S.champs].filter(d => CATS.some(([k]) => ((d.w || {})[k] || []).length)).reverse(); if (!months.length) return null;
   const tally = {}; for (const d of months) for (const [k] of CATS) for (const x of (d.w || {})[k] || []){ const t = tally[x.id] = tally[x.id] || { id:x.id, name:x.name, n:0 }; t.n++; t.name = x.name; }
   const leaders = Object.values(tally).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "pl")).slice(0, 5);
-  return el("div", { class:"card hof" }, el("div", { class:"row between" }, el("h3", { text:"🏛️ Galeria sław" }), el("span", { class:"small muted", text:"zwycięzcy miesięcy" })),
+  return el("div", { class:"card hof" }, el("div", { class:"row between" }, el("h3", { text:"🏛️ Zwycięzcy miesięcy" }), null),
     leaders.length ? el("div", { class:"hof-lead" }, leaders.map((t, i) => el("span", { class:"hof-chip" + (i === 0 ? " top" : "") }, baseAvatar({ ...(users[t.id] || {}), ...t }, "av av-sm"), el("b", { text:t.name }), el("span", { class:"hof-n", text:`${t.n}× 👑` })))) : null,
     el("div", { class:"hof-months" }, months.map(d => el("div", { class:"hof-m" + (d.id === HZ.prevMonthKey() ? " now" : "") },
       el("span", { class:"hof-mn", text: HZ.monthName(d.id) }),
@@ -1676,7 +1676,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
   const nxt = (() => { const [y, m] = HZ.monthKey().split("-").map(Number); return new Date(y, m, 1); })();
   const daysLeft = Math.max(0, Math.ceil((nxt - new Date()) / 864e5));
   const hero = el("section", { class:"fame-hero" },
-    el("h2", { text:"Galeria sław" }),
+    el("h2", { text:"Tabela" }),
     el("p", { text:"Zwycięzcy miesięcy i tabele wszech czasów." }),
     el("div", { class:"fame-stats" },
       el("span", {}, el("b", { text:String(months.length) }), el("small", { text: HZ.plural(months.length, "miesiąc", "miesiące", "miesięcy") })),
@@ -1771,7 +1771,7 @@ HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
   return el("section", { class:"legend-board" + (opts.compact ? " compact" : "") },
     el("div", { class:"lb-head" }, el("span", { class:"lb-ic", "aria-hidden":"true", text:"🏆" }),
       el("div", { class:"stack", style:"gap:1px" }, el("b", { class:"lb-title", text:M.t }), el("span", { class:"small", text:M.sub })),
-      opts.onMore ? el("button", { type:"button", class:"lb-more", onclick:opts.onMore, text:"Galeria ›" }) : null),
+      opts.onMore ? el("button", { type:"button", class:"lb-more", onclick:opts.onMore, text:"Tabela ›" }) : null),
     opts.switchable ? el("div", { class:"modes big lb-sw", role:"group", "aria-label":"Tabela wszech czasów" }, [["points", "Regularność"], ["adj", "Siła"], ["progress", "Postęp"]].map(([key, label]) =>
       el("button", { type:"button", "aria-pressed":String(k === key), onclick(){ atSort = key; opts.rerender && opts.rerender(); }, text:label }))) : null,
     list.length ? el("div", { class:"lb-list" }, list.map(r => { const p = place(r);
