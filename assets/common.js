@@ -549,7 +549,7 @@ const TAB_ICONS = {
   results:"M9 3.5h6v3H9zM7.5 5H5v15.5h14V5h-2.5M9 13.5l2 2 4-4.5",
   clients:"M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7zM3 20a6 6 0 0 1 12 0M15.5 4.3a3.5 3.5 0 0 1 0 6.4M17.5 14a6 6 0 0 1 3.5 6",
   settings:"M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1M15 4.5v4M9 10v4M17 15.5v4",
-  fame:"M12 3.5l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.5l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"
+  fame:"M4 18h16M5 15l-1.5-8 4.5 3.5L12 4l3.5 6.5L20 7l-1.5 8z"
 };
 const tabIcon = k => { const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", "tab-ic");
