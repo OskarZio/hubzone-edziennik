@@ -998,3 +998,8 @@ button.fame-link span:last-child{color:var(--muted)}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .crown.fight .crown-head{color:#93C5FD!important} }
 :root[data-theme="dark"] .crown.fight .crown-head{color:#93C5FD!important}
 .plan-warm summary{cursor:pointer}
+/* iOS Safari ignores gap inside <details>: space with margins */
+details.card.how > p{margin:14px 0 0!important;padding:14px 16px!important;line-height:1.55}
+details.card.how > p + p{margin-top:16px!important}
+details.card.how[open]{padding-bottom:6px}
+button.fame-link{margin-top:36px!important}
