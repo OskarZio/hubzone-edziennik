@@ -23,7 +23,7 @@ async function loadAll(){
     Promise.all((A.admins || []).map(x => HZ.api.deleteRanking(x.id))).catch(() => {});   // trainers never appear in the ranking
     if (S.config.rankingEnabled !== false) HZ.loadChampions().then(() => refreshRanking()).then(async () => {
       const saved = await HZ.freezeChampions({ users:[...(A.admins || []), ...A.clients], logs:A.allLogs || [], appr:A.appr || {}, hidden:new Set((A.rankRows || []).filter(r => r.hidden).map(r => r.id)) }).catch(() => 0);
-      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – korony są już widoczne"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
+      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – korony są już widoczne"); else if (HZ.champErr) toast("Nie udało się zapisać zwycięzców miesiąca – zaktualizuj reguły bazy (u.py)"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
     A.error = null;
   } catch(e){ console.error(e); A.error = "Nie udało się wczytać danych. Sprawdź połączenie i odśwież stronę."; A.checked = true; }
   render();

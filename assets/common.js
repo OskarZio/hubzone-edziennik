@@ -1605,7 +1605,7 @@ HZ.freezeChampions = async ({ users, logs, appr, hidden }) => {
       const w = { points: top(r => r.points, r => `${r.points} pkt`, r => r.points), adj: top(r => r.adj, r => `${r.adj} pkt siły`, r => r.adj),
         progress: top(r => r.beats * 1000 + Math.min(999, r.pct), r => `${r.beats} ${HZ.plural(r.beats, "pobicie", "pobicia", "pobić")}` + (r.pct ? ` · +${String(r.pct).replace(".", ",")}%` : ""), r => r.beats) };
       const doc = { k, w, at:new Date().toISOString() }; const r = await HZ.api.saveChampions(k, doc);
-      if (!r.error){ S.champs.push({ id:k, ...doc }); saved++; } else break; }
+      if (!r.error){ S.champs.push({ id:k, ...doc }); saved++; } else { HZ.champErr = r.error; break; } }
     k = nextMonth(k); }
   S.champs.sort((a, b) => a.id.localeCompare(b.id)); return saved;
 };
