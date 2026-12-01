@@ -1686,8 +1686,8 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
   const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
   /* same mini podium as "królują" in the ranking, in blue: the fight for this month's crowns */
   const liveCard = liveDoc ? HZ.monthCrown(rows, meId, null, { cls:"fight", head: Mon => `⚔️ ${Mon} · walcz o koronę` }) : null;
-  if (!months.length) return [hero, board0, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
-    el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Galeria uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
+  if (!months.length) return [board0, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true", text:"👑" }),
+    el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Tabela uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];
   const kings = HZ.winnersCard({ force:true, users, noClose:true, title: now.id === HZ.prevMonthKey() ? `Obecni królowie – ${HZ.monthName(now.id).split(" ")[0]}` : `Ostatni zwycięzcy – ${HZ.monthName(now.id)}` });
   const medal = i => i < 3 ? HZ.medal(i + 1, true) : el("span", { class:"fame-pl", text:String(i + 1) });
@@ -1703,7 +1703,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [hero, board0, liveCard, kings, board];
+  return [board0, liveCard, kings, board];
 };
 })();
 
