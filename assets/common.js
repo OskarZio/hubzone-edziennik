@@ -1759,7 +1759,10 @@ HZ.profileSheet = (r, po = {}) => {
   const esc = e => { if (e.key === "Escape") close(); };
   const sheet = el("div", { class:"psheet", role:"dialog", "aria-modal":"true", "aria-label":`Profil: ${row.name || "Uczestnik"}` },
     el("button", { type:"button", class:"ghost ps-x", "aria-label":"Zamknij", onclick:close, text:"✕" }),
-    po.plate ? el("div", { class:"ps-plate" }, HZ.plate(po.plate, 112, { cls:"ps-plate-big" }), po.caption ? el("span", { class:"ps-plate-cap", text:po.caption }) : null) : null,
+    po.plate ? el("div", { class:"ps-plate" }, HZ.plate(po.plate, 112, { cls:"ps-plate-big" }), po.caption ? el("span", { class:"ps-plate-cap", text:po.caption }) : null)
+      : HZ.champKeys(row.id).length ? (() => { const ks = HZ.champKeys(row.id), L = { points:"Regularność", adj:"Siła", progress:"Postęp" }, sz = ks.length === 1 ? 112 : ks.length === 2 ? 92 : 78;
+        return el("div", { class:"ps-plate" }, el("span", { class:"ps-plates" }, ks.map(k => HZ.plate(k, sz, { cls:"ps-plate-big" }))),
+          el("span", { class:"ps-plate-cap", text:`Talerz za ${HZ.monthName(HZ.prevMonthKey()).split(" ")[0]}: ${ks.map(k => L[k]).join(", ")}` })); })() : null,
     el("div", { class:"ps-head" }, el("span", { class:"ps-av" }, HZ.avatar(row, "av av-xl"), crowns && HZ.champKeys(row.id).length ? HZ.plates(HZ.champKeys(row.id), 30, "ps-crown") : null),
       el("h2", { text:row.name || "Uczestnik" }),
       cats.length ? el("span", { class:"ps-title", text:cats.join(" · ") }) : null,

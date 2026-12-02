@@ -1055,3 +1055,4 @@ button.ghost.danger{color:#dc2626}
 .plates .plate + .plate{margin-left:2px!important}
 .av-crowned .av-crown .plate + .plate{margin-left:-3px!important}
 .ps-av .ps-crown .plate + .plate{margin-left:-2px!important}
+.ps-plates{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
