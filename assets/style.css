@@ -1003,3 +1003,26 @@ details.card.how > p{margin:14px 0 0!important;padding:14px 16px!important;line-
 details.card.how > p + p{margin-top:16px!important}
 details.card.how[open]{padding-bottom:6px}
 button.fame-link{margin-top:36px!important}
+/* shiny plates (instead of crowns) */
+.plate{display:inline-block;vertical-align:middle;line-height:0;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));flex:0 0 auto}
+.plate svg{display:block}
+.plates{display:inline-flex;align-items:center;vertical-align:middle}
+.plates .plate + .plate{margin-left:-35%}
+.av-crowned .av-crown{position:absolute;right:-7px;bottom:-5px;top:auto;left:auto;font-size:0;transform:none;background:none}
+.ps-av .ps-crown{position:absolute;right:-10px;bottom:-4px;top:auto;left:auto;font-size:0;transform:none}
+.wc-av .wc-cr{position:absolute;right:-6px;bottom:-4px;top:auto;left:auto;transform:none;font-size:0}
+.cpod-cat .plate,.wc-cat .plate{margin-right:2px}
+.crown-head .plates{margin-right:2px}
+.plate-cnt{display:flex;gap:10px;flex-wrap:wrap}.plate-cnt>span{display:inline-flex;align-items:center;gap:3px}
+.cup .cup-ic{margin:2px auto 4px}
+@media (prefers-reduced-motion: reduce){.plate-shine{display:none}}
+.wc-av .wc-cr{animation:none}
+.av-crowned:has(.av-sm) .av-crown .plate{width:14px!important;height:14px!important}.av-crowned:has(.av-sm) .av-crown svg{width:14px;height:14px}
+.av-crowned .av-crown{right:-9px;bottom:-6px}
+.plates .plate + .plate{margin-left:-45%}
+.av-crowned:has(.av-sm) .av-crown{right:-8px;bottom:-5px}
+.av-crowned:has(.av-sm) .av-crown .plate + .plate{margin-left:-9px}
+.fame-row .av-crowned .av-crown,.lb-row .av-crowned .av-crown{right:-10px}
+.av-crowned:has(.av-sm) .av-crown,.av-crowned:has(.av-lg) .av-crown{top:auto;font-size:0}
+.av-crowned:has(.av-sm) .av-crown{right:-6px;bottom:-5px}
+.av-crowned:has(.av-lg) .av-crown{right:-8px;bottom:-6px}
