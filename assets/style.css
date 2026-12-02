@@ -1045,3 +1045,13 @@ button.ghost.danger{color:#dc2626}
 .ps-plate-cap{font-weight:700;font-size:.95rem;text-align:center}
 @keyframes ps-plate-in{from{transform:scale(.4) rotate(-120deg);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion: reduce){.ps-plate-big{animation:none}}
+/* podium: place number on a coloured step at the bottom instead of a medal on the avatar */
+.podium .pod{padding-bottom:0!important;overflow:hidden}
+.podium .pod::after{display:flex;align-items:center;justify-content:center;align-self:stretch;margin:10px -6px 0;height:34px;font-family:var(--display);font-weight:800;font-size:1.35rem;line-height:1;color:#1b1406;text-shadow:0 1px 0 rgba(255,255,255,.35);border-top:1px solid rgba(255,255,255,.35)}
+.podium .pod.p1::after{content:"1";height:40px;font-size:1.6rem;background:linear-gradient(180deg,#fde68a,#e8bd2c 55%,#b8860b)}
+.podium .pod.p2::after{content:"2";background:linear-gradient(180deg,#f1f5f9,#b7c0ca 55%,#8792a0)}
+.podium .pod.p3::after{content:"3";background:linear-gradient(180deg,#f3c79a,#c98a50 55%,#8f5a2b);color:#2a1606}
+/* plates side by side (no overlap) */
+.plates .plate + .plate{margin-left:2px!important}
+.av-crowned .av-crown .plate + .plate{margin-left:-3px!important}
+.ps-av .ps-crown .plate + .plate{margin-left:-2px!important}

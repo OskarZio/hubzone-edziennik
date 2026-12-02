@@ -1228,7 +1228,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
   const board = BOARDS.find(b => b.key === (rankSort === "kg" || rankSort === "adj" ? "rel" : rankSort));
   const podiumRows = placed.filter(x => x.place !== "–").slice(0, 3);
   const podium = podiumRows.length ? el("div", { class:"podium" }, podiumRows.map(({ r, place }) => el("div", { class:"pod tap p" + place + (r.id === meId ? " me" : ""), role:"button", tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet(r); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet(r); } },
-    el("span", { class:"pod-av" }, HZ.avatar(r, "av av-lg"), HZ.medal(place, true)), el("b", { text:r.name || "Uczestnik" }), el("span", { class:"pv" }, el("span", { text: col[2](r) + (rankSort === "points" ? " pkt" : "") }),
+    el("span", { class:"pod-av" }, HZ.avatar(r, "av av-lg")), el("b", { text:r.name || "Uczestnik" }), el("span", { class:"pv" }, el("span", { text: col[2](r) + (rankSort === "points" ? " pkt" : "") }),
       el("span", { class:"pv2", text: rankSort === "kg" && relOf(r) != null ? relTxt(relOf(r)) : rankSort === "rel" && kgOf(r) != null ? HZ.fmtKg(kgOf(r)) + " kg" : rankSort === "adj" && relOf(r) != null ? relTxt(relOf(r)) : "\u00a0" })))))
     : el("p", { class:"small muted", text: rankSort === "rel" ? "Nikt jeszcze nie ma wyniku w tym ćwiczeniu z wpisaną masą ciała." : "Brak wyników." });
   const me = placed.find(x => x.r.id === meId);
