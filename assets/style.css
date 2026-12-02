@@ -1026,3 +1026,22 @@ button.fame-link{margin-top:36px!important}
 .av-crowned:has(.av-sm) .av-crown,.av-crowned:has(.av-lg) .av-crown{top:auto;font-size:0}
 .av-crowned:has(.av-sm) .av-crown{right:-6px;bottom:-5px}
 .av-crowned:has(.av-lg) .av-crown{right:-8px;bottom:-6px}
+/* exercises: list → details */
+button.ex-open{display:flex;align-items:center;gap:12px;width:100%;text-align:left;cursor:pointer;color:var(--ink);font:inherit}
+.ex-open-ic{font-size:1.6rem}
+.ex-open .stack{flex:1;min-width:0}
+.ex-group{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.ex-group-h{margin:4px 2px 0}
+.ex-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+button.ex-item{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;background:var(--surface);border:0;border-radius:0;border-bottom:1px solid var(--line);color:var(--ink);text-align:left;font:inherit;cursor:pointer;min-height:52px}
+.ex-list button.ex-item:last-child{border-bottom:0}
+button.ex-item:hover{filter:brightness(1.05)}
+.ex-item-main{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.ex-item-main b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ex-item-go{color:var(--muted);font-size:1.4rem;line-height:1}
+button.ghost.danger{color:#dc2626}
+.ps-plate{display:flex;flex-direction:column;align-items:center;gap:6px;margin:4px 0 10px}
+.ps-plate-big{animation:ps-plate-in .55s cubic-bezier(.2,.9,.3,1.25) both}
+.ps-plate-cap{font-weight:700;font-size:.95rem;text-align:center}
+@keyframes ps-plate-in{from{transform:scale(.4) rotate(-120deg);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion: reduce){.ps-plate-big{animation:none}}

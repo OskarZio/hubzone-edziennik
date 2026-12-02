@@ -60,7 +60,7 @@ function view(){
   const warn = !A.joinCode ? el("div", { class:"notice" }, "Kod klubu nie jest ustawiony, więc konto może założyć każdy, kto zna link. ",
     el("button", { class:"link", onclick(){ A.tab = "settings"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
   if (A.showQr) return [qrScreen()];
-  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking miesięczny","Miesięczny"],["fame","Tabela wszech czasów","Tabela"],["settings","Ćwiczenia i ustawienia","Ustawienia"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
+  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking miesięczny","Ranking"],["fame","Tabela wszech czasów","Tabela"],["settings","Ćwiczenia i ustawienia","Opcje"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
 }
 function header(){
   return el("header", { class:"top" }, HZ.brand("e-Dziennik · panel trenera"),
@@ -135,18 +135,14 @@ function ideasCard(){
       el("span", { style:"white-space:pre-wrap", text:i.text })))),
     el("button", { class:"ghost", onclick(){ A.ideas = undefined; render(); }, text:"Odśwież" }));
 }
+const confirmDel = e => window.confirm(`Usunąć ćwiczenie „${(e && e.name) || "bez nazwy"}”? Zmiana zapisze się po kliknięciu „Zapisz”.`);
 function settingsView(){
   if (!A.editC) A.editC = HZ.clone(S.config);
   const c = A.editC;
-  const exCard = el("div", { class:"card" }, el("h2", { text:"Ćwiczenia" }),
-    el("p", { class:"small muted", text:"Klient sam wybiera na stacji: ciężar albo guma. Tu ustawiasz sposób domyślny, zakres skoku ciężaru (np. 1,25–2,5 kg) i serię wstępną W1 (ciężar, gumę albo ćwiczenie bez gumy, nazwę i powtórzenia). Kolejne serie wstępne aplikacja podnosi sama: 2. ok. 60% ciężaru roboczego na 3–4 powt., 3. ok. 80% na 1–2 powt." }),
-    catBar(c),
-    el("datalist", { id:"ex-cats" }, exCats(c.exercises).map(k => el("option", { value:k }))),
-    el("div", { class:"list" }, c.exercises.map((e, i) => A.exCat != null && (e.cat || "") !== A.exCat ? null : el("div", { class:"stack" },
-      el("div", { class:"row", style:"flex-wrap:nowrap" },
-        el("input", { id:`ex-n-${e.id || i}`, maxlength:"80", value:e.name, "aria-label":"Nazwa ćwiczenia", placeholder:"Nazwa ćwiczenia", oninput(ev){ e.name = ev.target.value; } }),
-        el("button", { class:"ghost", "aria-label":"W górę", disabled:i === 0, onclick(){ [c.exercises[i-1], c.exercises[i]] = [c.exercises[i], c.exercises[i-1]]; render(); }, text:"↑" }),
-        el("button", { class:"ghost", "aria-label":"Usuń ćwiczenie", onclick(){ c.exercises.splice(i, 1); render(); }, text:"✕" })),
+  /* exercises: settings → button → list (search, categories) → one exercise's details */
+  const exIdx = A.exPage && A.exPage !== "list" ? c.exercises.findIndex(e => e.id === A.exPage) : -1;
+  const exEditor = (e, i) => el("div", { class:"stack" },
+      el("label", { class:"f" }, "Nazwa ćwiczenia", el("input", { id:`ex-n-${e.id || i}`, maxlength:"80", value:e.name, placeholder:"Nazwa ćwiczenia", oninput(ev){ e.name = ev.target.value; } })),
       el("div", { class:"grid2" },
         el("label", { class:"f", style:"grid-column:1/-1" }, "Kategoria (np. Weightlifting, Handstand)", el("input", { id:`ex-c-${e.id || i}`, list:"ex-cats", maxlength:"40", value:e.cat || "", placeholder:"bez kategorii", oninput(ev){ e.cat = ev.target.value; } })),
         el("label", { class:"f", style:"grid-column:1/-1" }, "Sposób wykonania", el("select", { id:`ex-t-${e.id || i}`, value:`${e.modes === "kg" || e.modes === "band" ? e.modes : "both"}:${e.type}`,
@@ -181,8 +177,41 @@ function settingsView(){
         el("label", { class:"f" }, "Skok ciężaru (kg)", el("div", { class:"row", style:"flex-wrap:nowrap;gap:4px" },
           el("select", { id:`ex-lo-${e.id || i}`, "aria-label":"Skok od", value:String(HZ.incRange(e)[0]), onchange(ev){ e.incMin = Number(ev.target.value); } }, [0.25,0.5,1,1.25,2,2.5,5,10].map(v => el("option", { value:String(v), text:HZ.fmtKg(v) }))),
           el("span", { text:"–" }),
-          el("select", { id:`ex-hi-${e.id || i}`, "aria-label":"Skok do", value:String(HZ.incRange(e)[1]), onchange(ev){ e.incMax = Number(ev.target.value); } }, [0.25,0.5,1,1.25,2,2.5,5,10].map(v => el("option", { value:String(v), text:HZ.fmtKg(v) }))))))))),
-    el("button", { onclick(){ c.exercises.push({ id:HZ.uuid(), name:"", type:"kg", incMin:1.25, incMax:2.5, cat:A.exCat || "" }); render(); }, text:"+ Dodaj ćwiczenie" }));
+          el("select", { id:`ex-hi-${e.id || i}`, "aria-label":"Skok do", value:String(HZ.incRange(e)[1]), onchange(ev){ e.incMax = Number(ev.target.value); } }, [0.25,0.5,1,1.25,2,2.5,5,10].map(v => el("option", { value:String(v), text:HZ.fmtKg(v) })))))));
+  const kindTag = e => HZ.kindOf(e) === "heavy" ? "🟢" : HZ.kindOf(e) === "light" ? "🔴" : "";
+  const modeTxt = e => e.modes === "kg" ? "ciężar" : e.modes === "band" ? "guma" : e.type === "band" ? "guma / ciężar" : "ciężar / guma";
+  const exRow = (e, i) => el("button", { type:"button", class:"ex-item", onclick(){ if (!e.id) e.id = HZ.uuid(); A.exPage = e.id; render(); window.scrollTo(0, 0); } },
+    el("span", { class:"ex-item-main" }, el("b", { text: e.name || "(bez nazwy)" }), el("span", { class:"small muted", text:[modeTxt(e), HZ.barOf(e) ? "gryf" : "", e.unit === "s" ? "sekundy" : ""].filter(Boolean).join(" · ") })),
+    el("span", { class:"ex-item-tag", text:kindTag(e) }), el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" }));
+  const q = (A.exQ || "").trim().toLowerCase();
+  const shown = c.exercises.map((e, i) => [e, i]).filter(([e]) => (A.exCat == null || (e.cat || "").trim() === A.exCat) && (!q || (e.name || "").toLowerCase().includes(q)));
+  const groups = [...new Set(shown.map(([e]) => (e.cat || "").trim()))].sort((a, b) => !a ? 1 : !b ? -1 : a.localeCompare(b, "pl"));
+  const exCard = A.exPage == null ? el("button", { type:"button", class:"card ex-open", onclick(){ A.exPage = "list"; render(); window.scrollTo(0, 0); } },
+      el("span", { class:"ex-open-ic", "aria-hidden":"true", text:"🏋️" }),
+      el("span", { class:"stack", style:"gap:2px;text-align:left" }, el("b", { text:"Ćwiczenia" }), el("span", { class:"small muted", text:`${c.exercises.length} ${HZ.plural(c.exercises.length, "ćwiczenie", "ćwiczenia", "ćwiczeń")}` + (exCats(c.exercises).length ? ` · ${exCats(c.exercises).length} ${HZ.plural(exCats(c.exercises).length, "kategoria", "kategorie", "kategorii")}` : "") + " – lista, szczegóły, W1, gryf, skoki" })),
+      el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" }))
+    : exIdx >= 0 ? el("div", { class:"card" },
+      el("div", { class:"row between", style:"flex-wrap:nowrap" },
+        el("button", { class:"ghost", onclick(){ A.exPage = "list"; render(); window.scrollTo(0, 0); }, text:"‹ Lista ćwiczeń" }),
+        el("div", { class:"row", style:"gap:4px;flex-wrap:nowrap" },
+          el("button", { class:"ghost", "aria-label":"Wyżej na liście", disabled:exIdx === 0, onclick(){ const i = exIdx; [c.exercises[i-1], c.exercises[i]] = [c.exercises[i], c.exercises[i-1]]; render(); }, text:"↑" }),
+          el("button", { class:"ghost", "aria-label":"Niżej na liście", disabled:exIdx === c.exercises.length - 1, onclick(){ const i = exIdx; [c.exercises[i+1], c.exercises[i]] = [c.exercises[i], c.exercises[i+1]]; render(); }, text:"↓" }),
+          el("button", { class:"ghost danger", onclick(){ if (!confirmDel(c.exercises[exIdx])) return; c.exercises.splice(exIdx, 1); A.exPage = "list"; render(); }, text:"Usuń" }))),
+      el("h2", { text: c.exercises[exIdx].name || "Nowe ćwiczenie" }),
+      el("datalist", { id:"ex-cats" }, exCats(c.exercises).map(k => el("option", { value:k }))),
+      exEditor(c.exercises[exIdx], exIdx))
+    : el("div", { class:"card" },
+      el("div", { class:"row between", style:"flex-wrap:nowrap" },
+        el("button", { class:"ghost", onclick(){ A.exPage = null; A.exQ = ""; render(); window.scrollTo(0, 0); }, text:"‹ Ustawienia" }),
+        el("button", { class:"primary", onclick(){ const e = { id:HZ.uuid(), name:"", type:"kg", incMin:1.25, incMax:2.5, cat:A.exCat || "" }; c.exercises.push(e); A.exPage = e.id; render(); window.scrollTo(0, 0); }, text:"+ Dodaj" })),
+      el("h2", { text:`Ćwiczenia (${c.exercises.length})` }),
+      el("p", { class:"small muted", text:"Kliknij ćwiczenie, żeby zobaczyć i zmienić szczegóły: sposób (ciężar/guma), skoki, gryf, serię W1. 🟢 małe skoki, 🔴 duże skoki." }),
+      el("input", { id:"ex-q", type:"search", placeholder:"🔍 Szukaj ćwiczenia…", value:A.exQ || "", oninput(ev){ A.exQ = ev.target.value; const pos = ev.target.selectionStart; render(); const n = document.getElementById("ex-q"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} } } }),
+      catBar(c),
+      shown.length ? groups.map(g => el("div", { class:"ex-group" },
+        groups.length > 1 || g ? el("span", { class:"eyebrow ex-group-h", text: g || "Bez kategorii" }) : null,
+        el("div", { class:"ex-list" }, shown.filter(([e]) => (e.cat || "").trim() === g).sort((a, b) => (a[0].name || "").localeCompare(b[0].name || "", "pl")).map(([e, i]) => exRow(e, i)))))
+        : el("p", { class:"small muted", text:"Brak ćwiczeń dla tego filtra." }));
   const bandCard = el("div", { class:"card" }, el("h2", { text:"Gumy" }),
     el("p", { class:"small muted", text:"Ułóż od najmocniejszej (największa pomoc) do najsłabszej. W polu kg wpisz, ile mniej więcej odciąża guma: jedną liczbę (15) albo zakres (3-5). Klient zobaczy to przy wyborze gumy, a podpowiedź przesuwa go w dół listy." }),
     el("div", { class:"list" }, c.bands.map((b, i) => el("div", { class:"row", style:"flex-wrap:nowrap" },
@@ -235,6 +264,7 @@ function settingsView(){
   const guideCard = el("div", { class:"card" }, el("h2", { text:"Instrukcja dla klientów" }),
     el("p", { class:"small muted", text:"Każdy klient widzi ją raz przy pierwszym wejściu: 1) klauzula RODO i wybór widoczności w rankingu, 2) jak wpisywać trening, 3) postępy, ranking i konto. Klient może ją otworzyć ponownie w Konto." }),
     el("a", { class:"btn primary", style:"align-self:flex-start", href:"./?podglad=instrukcja", text:"👁 Podgląd instrukcji" }));
+  if (A.exPage != null) return [exCard, save];
   return [ideasCard(), announceCard(), exCard, bandCard, save, featCard(), rankCard,
     el("details", { class:"card adv", open: A.advOpen ? true : null, ontoggle(e){ A.advOpen = e.target.open; } },
       el("summary", {}, el("b", { text:"Zaawansowane i rzadko używane" }), el("span", { class:"small muted", text:" – kod klubu, goście, kopia zapasowa, wygląd" })),

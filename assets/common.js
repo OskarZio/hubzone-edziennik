@@ -1150,7 +1150,7 @@ HZ.photoFromFile = file => new Promise((res, rej) => {
   img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Nie udało się wczytać zdjęcia")); };
   img.src = url;
 });
-HZ.monthCrown = (rows, meId, onOpen, o = {}) => {
+HZ.monthCrown = (rows, meId, onOpen, o = {}) => { const CATS_L = { points:"Regularność", adj:"Siła", progress:"Postęp" };
   const k = HZ.monthKey(), mine = r => r.m && r.m.k === k ? r.m : {};
   const vis = (rows || []).filter(r => !r.hidden);
   const cats = [
@@ -1161,14 +1161,15 @@ HZ.monthCrown = (rows, meId, onOpen, o = {}) => {
   const mon = HZ.monthName(k).split(" ")[0], Mon = mon[0].toUpperCase() + mon.slice(1);
   const open = key => onOpen ? e => { e.stopPropagation(); onOpen(key); } : null;
   const live = cats.filter(c => c.kings.length);
-  if (!live.length) return el("div", { class:"crown", role:"button", tabindex:"0", onclick: open("points") }, el("span", { class:"crown-ico" }, HZ.plates(undefined, 20)),
+  if (!live.length) return el("div", { class:"crown", role:"button", tabindex:"0", onclick: open("points") }, el("span", { class:"crown-ico" }, HZ.plate("points", 22)),
     el("div", { class:"crown-txt" }, el("span", { class:"eyebrow", text:`${Mon} · talerze do wzięcia` }), el("span", { class:"small", text:`Pierwszy trening w tym miesiącu daje ${HZ.POINTS.workout} pkt.` })));
   const who = ks => ks.length === 1 ? ks[0].name : ks.length === 2 ? `${ks[0].name} & ${ks[1].name}` : `${ks[0].name} +${ks.length - 1}`;
   return el("div", { class:"crown pod-crown" + (o.cls ? " " + o.cls : "") },
-    el("span", { class:"eyebrow crown-head" }, HZ.plates(undefined, 16), " ", o.head ? o.head(Mon) : `${Mon} · prowadzą`),
+    el("span", { class:"eyebrow crown-head", text: o.head ? o.head(Mon) : `${Mon} · prowadzą` }),
     el("div", { class:"cpods" }, cats.map(c => { const ks = c.kings, shown = ks.slice(0, 3);
-      return el("button", { type:"button", class:"cpod" + (ks.length ? "" : " empty"), onclick: open(c.key),
-          "aria-label": ks.length ? `${c.label}: ${ks.map(r => r.name).join(", ")} – otwórz ranking` : `${c.label}: jeszcze nikt – otwórz ranking` },
+      const label = (CATS_L[c.key] || c.label), tap = ks.length ? e => { e.stopPropagation(); HZ.profileSheet(ks[0], { plate:c.key, caption:`${Mon} · prowadzi · ${label} · ${c.txt(c.best)}` }); } : open(c.key);
+      return el("button", { type:"button", class:"cpod" + (ks.length ? "" : " empty"), onclick: tap,
+          "aria-label": ks.length ? `${c.label}: ${ks.map(r => r.name).join(", ")} – pokaż profil` : `${c.label}: jeszcze nikt – otwórz ranking` },
         el("span", { class:"cpod-avs" }, ks.length ? shown.map(r => HZ.avatar(r, "cpod-av" + (r.id === meId ? " me" : "")))
           : el("span", { class:"cpod-av none", text:"?" })),
         el("span", { class:"cpod-who" + (ks.some(r => r.id === meId) ? " me" : ""), text: ks.length ? who(ks) : "wolne" }),
@@ -1653,7 +1654,7 @@ HZ.winnersCard = (opts = {}) => {
       opts.force || opts.noClose ? null : el("button", { type:"button", class:"ghost wc-x", "aria-label":"Zamknij", onclick(e){ HZ.LS.set(key, true); e.currentTarget.closest(".wincard").remove(); }, text:"✕" })),
     el("div", { class:"wc-cols" }, CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || [];
       return el("div", { class:"wc-col" + (ws.length ? "" : " empty") }, el("span", { class:"wc-cat" }, HZ.plate(k, 18), " " + label),
-        el("div", { class:"wc-avs" }, ws.length ? ws.map(x => el("span", { class:"wc-av tap", role:"button", tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet({ ...(users[x.id] || {}), ...x }); } }, baseAvatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, "av av-lg"), HZ.plate(k, 22, { cls:"wc-cr" }))) : el("span", { class:"muted", text:"–" })),
+        el("div", { class:"wc-avs" }, ws.length ? ws.map(x => el("span", { class:"wc-av tap", role:"button", tabindex:"0", title:"Pokaż profil", onclick(){ HZ.profileSheet({ ...(users[x.id] || {}), ...x }, { plate:k, caption:`${label} · ${mon}${x.v ? " · " + x.v : ""}` }); } }, baseAvatar({ ...(users[x.id] || {}), ...x, photo:(users[x.id] || {}).photo || x.photo }, "av av-lg"), HZ.plate(k, 22, { cls:"wc-cr" }))) : el("span", { class:"muted", text:"–" })),
         el("b", { class:"wc-name", text: ws.map(x => x.name).join(" & ") || "nikt" }), el("span", { class:"small wc-val", text: ws[0] ? ws[0].v : "" })); })));
   return card;
 };
@@ -1746,7 +1747,7 @@ HZ.streakChip = (logs, opts = {}) => {
 (function(){
 const { el } = HZ, S = HZ.S;
 const ORDER = [/^\s*podci[aą]g/i, /^\s*dip/i, /^\s*przysiad/i];   // profile shows only the 3 main lifts: Podciąganie, Dip, Przysiad (not variants like "Negatyw podciągnięcie")
-HZ.profileSheet = r => {
+HZ.profileSheet = (r, po = {}) => {
   if (!r) return; const row = (HZ.profileRows || []).find(x => x.id === r.id) || r;
   document.querySelectorAll(".psheet-wrap").forEach(n => n.remove());
   const crowns = HZ.crownCount(row.id), cats = HZ.champCats(row.id), k = HZ.monthKey(), mm = row.m && row.m.k === k ? row.m : {};
@@ -1758,6 +1759,7 @@ HZ.profileSheet = r => {
   const esc = e => { if (e.key === "Escape") close(); };
   const sheet = el("div", { class:"psheet", role:"dialog", "aria-modal":"true", "aria-label":`Profil: ${row.name || "Uczestnik"}` },
     el("button", { type:"button", class:"ghost ps-x", "aria-label":"Zamknij", onclick:close, text:"✕" }),
+    po.plate ? el("div", { class:"ps-plate" }, HZ.plate(po.plate, 112, { cls:"ps-plate-big" }), po.caption ? el("span", { class:"ps-plate-cap", text:po.caption }) : null) : null,
     el("div", { class:"ps-head" }, el("span", { class:"ps-av" }, HZ.avatar(row, "av av-xl"), crowns && HZ.champKeys(row.id).length ? HZ.plates(HZ.champKeys(row.id), 30, "ps-crown") : null),
       el("h2", { text:row.name || "Uczestnik" }),
       cats.length ? el("span", { class:"ps-title", text:cats.join(" · ") }) : null,
