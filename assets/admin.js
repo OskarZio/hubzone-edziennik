@@ -88,7 +88,9 @@ function body(){
       return why.length ? { c, why } : null; }).filter(Boolean);
     const um = Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u]));
     const wc = HZ.winnersCard({ force:true, users:um });
+    const sim = overallSim(A.rankRows);
     return [...HZ.rankingView(A.rankRows, null, render, { showHidden:true, afterPodium:HZ.allTimeBoard(A.rankRows, null, um, { limit:3, compact:true, onMore(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }) }),
+      sim,
       wc ? el("div", { class:"stack", style:"gap:6px" }, el("span", { class:"small muted", text:"Karta zwycięzców – klienci zobaczą ją u góry aplikacji w dniu pierwszego treningu miesiąca:" }), wc) : null,
       el("button", { class:"fame-link", onclick(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Tabela – zwycięzcy miesięcy" }), el("span", { text:"›" })),
       gaps.length ? el("div", { class:"card" }, el("h3", { text:`Wynik siły tylko szacunkowy (${gaps.length})` }),
@@ -136,6 +138,33 @@ function ideasCard(){
     el("button", { class:"ghost", onclick(){ A.ideas = undefined; render(); }, text:"Odśwież" }));
 }
 const confirmDel = e => window.confirm(`Usunąć ćwiczenie „${(e && e.name) || "bez nazwy"}”? Zmiana zapisze się po kliknięciu „Zapisz”.`);
+/* trainer-only preview: three ways of one overall (all-category) ranking, computed live from this month's data */
+function overallSim(rows){
+  const k = HZ.monthKey(), list = (rows || []).filter(r => !r.hidden && r.m && r.m.k === k && (r.m.workouts || 0) > 0)
+    .map(r => ({ r, reg:r.m.points || 0, sil:(r.sc && r.sc.main) || 0, post:r.m.prs || 0, pct:r.m.progress || 0, freq:r.m.pos ? r.m.att / r.m.pos : null }));
+  if (list.length < 2) return null;
+  const N = list.length, place = (key, tie) => { const sorted = [...list].sort((a, b) => b[key] - a[key] || (tie ? b[tie] - a[tie] : 0));
+    const pl = new Map(); sorted.forEach((x, i) => pl.set(x, i && sorted[i - 1][key] === x[key] && (!tie || sorted[i - 1][tie] === x[tie]) ? pl.get(sorted[i - 1]) : i + 1)); return pl; };
+  const pR = place("reg"), pS = place("sil"), pP = place("post", "pct");
+  const max = key => Math.max(1, ...list.map(x => x[key]));
+  const mR = max("reg"), mS = max("sil"), mP = max("post");
+  const tb = (a, b) => b.reg - a.reg || b.post - a.post || b.sil - a.sil;
+  const methods = [
+    ["1. Suma miejsc", "1. miejsce = " + N + " pkt, ostatnie = 1 pkt; wszystkie kategorie po równo", x => (N + 1 - pR.get(x)) + (N + 1 - pS.get(x)) + (N + 1 - pP.get(x)), v => `${v} pkt`],
+    ["2. Procent lidera", "lider kategorii = 100, reszta proporcjonalnie; suma 3 kategorii", x => Math.round(x.reg / mR * 100 + x.sil / mS * 100 + x.post / mP * 100), v => `${v} / 300`],
+    ["3. Suma miejsc, regularność ×2", "jak 1, ale miejsce w regularności liczy się podwójnie", x => 2 * (N + 1 - pR.get(x)) + (N + 1 - pS.get(x)) + (N + 1 - pP.get(x)), v => `${v} pkt`]];
+  const ok = x => x.freq == null || x.freq >= 0.75;
+  const top = (fn, onlyOk) => list.filter(x => !onlyOk || ok(x)).map(x => ({ x, v:fn(x) })).sort((a, b) => b.v - a.v || tb(a.x, b.x)).slice(0, 3);
+  const line = (t, fmt) => el("ol", { class:"sim-top" }, t.map(({ x, v }) => el("li", {},
+    el("b", { text:x.r.name || "Uczestnik" }), el("span", { class:"small muted", text:` ${fmt(v)} · reg. ${x.reg} (${pR.get(x)}.) · siła ${x.sil}${x.r.sc && x.r.sc.est ? "*" : ""} (${pS.get(x)}.) · postęp ${x.post} (${pP.get(x)}.)${ok(x) ? "" : " · frekw. < 75%"}` }))));
+  const hasFreq = list.some(x => !ok(x));
+  return el("details", { class:"card sim" },
+    el("summary", {}, el("b", { text:"🧪 Symulacja: ranking ogólny (widzi tylko trener)" })),
+    el("p", { class:"small muted", text:`${HZ.monthName(k)} · ${N} ${HZ.plural(N, "osoba", "osoby", "osób")} z treningiem w tym miesiącu. Siła = punkty siły z bojów głównych (najlepszy wynik), regularność i postęp – z tego miesiąca. W nawiasach miejsce w danej kategorii.` }),
+    methods.map(([t, d, fn, fmt]) => el("div", { class:"stack", style:"gap:4px;margin-top:10px" },
+      el("h3", { text:t }), el("span", { class:"small muted", text:d }), line(top(fn), fmt),
+      hasFreq ? el("details", {}, el("summary", { class:"small", text:"Z progiem frekwencji ≥ 75%" }), line(top(fn, true), fmt)) : null)));
+}
 function settingsView(){
   if (!A.editC) A.editC = HZ.clone(S.config);
   const c = A.editC;
