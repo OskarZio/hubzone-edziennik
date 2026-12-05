@@ -843,7 +843,10 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
   const nameOf = id => (exById(id) || {}).name || (all.find(e => e.exId === id) || {}).exName || "Ćwiczenie";
   const fat = sorted.filter(l => l.fatigue != null);
   const avgF = fat.length ? fat.reduce((a,l) => a + l.fatigue, 0) / fat.length : null;
-  if (!exIds.includes(progSel[key])) progSel[key] = exIds[0];
+  const mainIds = [...new Set(S.workouts.flatMap(w => (w.stations || []).filter(st => HZ.secOf(st) === "main").map(st => st.exId)))].filter(id => exIds.includes(id));
+  const ALL = "__main";
+  if (progSel[key] !== ALL && !exIds.includes(progSel[key])) progSel[key] = mainIds.length > 1 ? ALL : exIds[0];
+  if (progSel[key] === ALL && mainIds.length < 2) progSel[key] = exIds[0];
   const cur = progSel[key];
   const exBase = exById(cur) || { id:cur };
   const out = [el("div", { class:"card" }, el("h2", { text:title }),
@@ -853,18 +856,43 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
       el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Śr. zmęczenie" }), el("span", { class:"v", text: avgF == null ? "–" : avgF.toLocaleString("pl-PL", { maximumFractionDigits:1 }) }))))];
   { const lc = HZ.liftsCard(sorted); if (lc) out.push(lc); }
   const bands = S.config.bands || [], bw = Number(po.bw) > 0 ? Number(po.bw) : null, bwUse = bw || 75;
-  const entries = sorted.flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e0 => ({ l, e:HZ.workEntry(e0), raw:e0 }))).filter(x => x.e);
-  const isBw = HZ.isBwExercise(exBase) || entries.some(x => (x.e.type || "kg") === "band");
+  const entries = cur === ALL ? [] : sorted.flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e0 => ({ l, e:HZ.workEntry(e0), raw:e0 }))).filter(x => x.e);
+  const bwOf = id => HZ.isBwExercise(exById(id)) || all.some(e => e.exId === id && (e.type || "kg") === "band");
+  const isBw = cur === ALL ? false : bwOf(cur);
   const secs = entries.some(x => HZ.isSec(x.e));
   const weighted = !secs && entries.some(x => ["kg", "band"].includes(x.e.type || "kg") && x.e.sets.some(s => s.load != null && s.load !== ""));
   /* effective kg of one set: body weight − band help (+ added weight); plain weight for barbell lifts */
   const assistOf = id => { if (id === "none") return 0; const b = bands.find(b => b.id === id); if (!b) return null; const kg = HZ.bandKgMid(b); return kg > 0 ? kg : (bands.length - bandIdx(id)) * 5; };
-  const effOf = (e, st) => { const t = e.type || "kg";
+  const effOf = (e, st, bwx = isBw) => { const isBw = bwx, t = e.type || "kg";
     if (t === "band"){ const a = assistOf(st.load); return a == null ? null : Math.max(1, bwUse - a); }
     if (t === "kg" && typeof st.load === "number") return (isBw ? bwUse : 0) + st.load;
     if (t === "kg" && isBw && (st.load == null || st.load === "")) return bwUse;
     return null; };
   const loadTxt = (e, st) => (e.type || "kg") === "band" ? (st.load === "none" ? "bez gumy" : "guma " + bandName(st.load).toLowerCase()) : isBw ? (st.load > 0 ? `+${fmtKg(st.load)} kg` : "masa ciała") : `${fmtKg(st.load)} kg`;
+  /* overall: sum of the main lifts' strength (estimated 1-rep max); a lift not done that day keeps its last value */
+  if (cur === ALL){
+    const r05 = v => Math.round(v * 2) / 2;
+    const last = {}, first = {}, ptsA = [];
+    for (const l of sorted){ let touched = false;
+      for (const e0 of l.entries || []){ if (!mainIds.includes(e0.exId)) continue; const e = HZ.workEntry(e0); if (!e || HZ.isSec(e)) continue;
+        const v = Math.max(0, ...e.sets.filter(st => st.reps > 0).map(st => { const f = effOf(e, st, bwOf(e0.exId)); return f == null ? 0 : HZ.e1rm(f, st.reps); }));
+        if (v > 0){ last[e0.exId] = r05(v); if (first[e0.exId] == null) first[e0.exId] = r05(v); touched = true; } }
+      if (touched && Object.keys(last).length) ptsA.push({ x:l.date, y:r05(Object.values(last).reduce((a, b) => a + b, 0)),
+        label:`${fmtDate(l.date)}: razem ${fmtKg(r05(Object.values(last).reduce((a, b) => a + b, 0)))} kg · ` + mainIds.filter(id => last[id] != null).map(id => `${nameOf(id)} ${fmtKg(last[id])}`).join(", "), fatigue:l.fatigue }); }
+    const sel = el("select", { id:"prog-" + key, "aria-label":"Ćwiczenie", onchange(e){ progSel[key] = e.target.value; rerender(); } },
+      el("option", { value:ALL, text:"⭐ Wszystkie boje główne" }), exIds.map(id => el("option", { value:id, text:nameOf(id) })));
+    sel.value = ALL;
+    const chips = el("div", { class:"lift-chips" }, mainIds.filter(id => last[id] != null).map(id => { const d = last[id] - first[id];
+      return el("button", { type:"button", class:"lift-chip " + (d > 0 ? "up" : d < 0 ? "down" : ""), onclick(){ progSel[key] = id; rerender(); } },
+        el("b", { text:nameOf(id) }), el("span", { text:`${fmtKg(last[id])} kg` }), el("small", { text: d ? `${d > 0 ? "+" : "−"}${fmtKg(Math.abs(d))} kg (${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) / first[id] * 100)}%)` : "bez zmian" })); }));
+    out.push(el("div", { class:"card" },
+      el("div", { class:"row between" }, el("h3", { text:"Wykres postępu" }), el("div", { style:"flex:1 1 180px;max-width:260px" }, sel)),
+      el("span", { class:"small muted", text:`Siła razem = suma szacowanego ciężaru na 1 powtórzenie z bojów głównych (${mainIds.map(nameOf).join(", ")}). Guma, brak gumy i dociążenie są przeliczone na kg${bw ? "" : " (przyjęto 75 kg masy ciała – wpisz swoją w Koncie)"}. Bój, którego danego dnia nie było, liczy się z ostatniego wyniku.` }),
+      compareRow(ptsA, { type:"kg" }),
+      ptsA.length ? HZ.lineChart(ptsA, { fmt:v => fmtKg(v) }) : el("p", { class:"muted", text:"Brak danych." }),
+      el("span", { class:"small muted", text:"Kliknij bój, żeby zobaczyć jego wykres:" }), chips));
+    return out;
+  }
   const metrics = weighted ? [["str", "Siła"], ["load", isBw ? "Ciężar / guma" : "Ciężar"], ["reps", "Powtórzenia"]] : [["reps", secs ? "Czas" : "Powtórzenia"]];
   if (!metrics.some(m => m[0] === progMetric[key])) progMetric[key] = metrics[0][0];
   const metric = progMetric[key], r05 = v => Math.round(v * 2) / 2;
@@ -885,7 +913,8 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
       const mark = prev && prev.seg !== seg ? (seg > prev.seg ? "▲ " : "▼ ") + loadTxt(e, top.st) : !prev ? loadTxt(e, top.st) : null;
       pts.push({ x:l.date, y:reps, seg, mark, label:`${fmtDate(l.date)}: ${reps} powt. na ${loadTxt(e, top.st)} (${repsTxt})`, fatigue:l.fatigue }); }
   }
-  const sel = el("select", { id:"prog-" + key, "aria-label":"Ćwiczenie", onchange(e){ progSel[key] = e.target.value; rerender(); } }, exIds.map(id => el("option", { value:id, text:nameOf(id) })));
+  const sel = el("select", { id:"prog-" + key, "aria-label":"Ćwiczenie", onchange(e){ progSel[key] = e.target.value; rerender(); } },
+    mainIds.length > 1 ? el("option", { value:ALL, text:"⭐ Wszystkie boje główne" }) : null, exIds.map(id => el("option", { value:id, text:nameOf(id) })));
   sel.value = cur;
   const bwNote = isBw ? (bw ? ` Liczone z Twoją masą ciała (${fmtKg(bw)} kg).` : " Przyjęto 75 kg masy ciała – wpisz swoją w Koncie, żeby wynik był dokładny.") : "";
   const yLabel = metric === "str" ? `Siła = szacowany ciężar na 1 powtórzenie. Rośnie, gdy dokładasz ciężar, bierzesz słabszą gumę, ćwiczysz bez gumy albo robisz więcej powtórzeń – nawet jeśli przy większym ciężarze powtórzeń jest mniej.${bwNote}`
