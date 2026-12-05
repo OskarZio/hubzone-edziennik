@@ -97,6 +97,40 @@ HZ.api = {
     await db.doc("plans/" + uid).delete().catch(() => {});
     await db.doc("records/" + uid).delete().catch(() => {});
     for (const c of ["drafts", "approvals", "technique", "ideas", "feedback"]) for (const d of (await db.collection(c).where("user_id", "==", uid).get().catch(() => ({ docs:[] }))).docs) await d.ref.delete().catch(() => {}); await db.doc("ranking/" + uid).delete().catch(() => {}); await db.doc("users/" + uid).delete(); return n; }),
+  /* trainer: move everything from an old account to a new one (results, comments, approvals, plan, records, attendance, sign-ups, monthly winners), then remove the old profile */
+  mergeAccounts: (from, to, step = () => {}) => wrap(async () => {
+    const LOG_KEYS = ["user_id", "workout_id", "date", "own", "title", "fatigue", "note", "entries", "saved_at", "pain"], idMap = {}, out = { logs:0, skipped:0 };
+    const mine = new Set((await db.collection("logs").where("user_id", "==", to).get()).docs.map(d => d.id));
+    const old = (await db.collection("logs").where("user_id", "==", from).get()).docs;
+    step(`Wyniki: 0/${old.length}`);
+    for (const [i, d] of old.entries()){ const v = d.data(), row = Object.fromEntries(LOG_KEYS.filter(k => k in v).map(k => [k, v[k]])); row.user_id = to;
+      const nid = v.workout_id && !v.own ? to + "_" + v.workout_id : null;
+      if (nid && mine.has(nid)){ out.skipped++; idMap[d.id] = nid; continue; }   // the new account already has this training – keep the newer entry
+      const ref = nid ? db.doc("logs/" + nid) : db.collection("logs").doc(); await ref.set(row); idMap[d.id] = ref.id; out.logs++; step(`Wyniki: ${i + 1}/${old.length}`); }
+    for (const c of ["approvals", "technique", "feedback"]) for (const d of (await db.collection(c).where("user_id", "==", from).get().catch(() => ({ docs:[] }))).docs){
+      const nid = idMap[d.id] || d.id; if (nid !== d.id) await db.doc(c + "/" + nid).set({ ...d.data(), user_id:to }, { merge:true }).catch(() => {}); }
+    step("Plan, rekordy, obecność…");
+    const pl = await db.doc("plans/" + from).get().catch(() => null), plTo = await db.doc("plans/" + to).get().catch(() => null);
+    if (pl && pl.exists) await db.doc("plans/" + to).set({ ...pl.data(), ...(plTo && plTo.exists ? plTo.data() : {}) }).catch(() => {});
+    const rc = await db.doc("records/" + from).get().catch(() => null), rcTo = await db.doc("records/" + to).get().catch(() => null);
+    if (rc && rc.exists) await db.doc("records/" + to).set({ list:[...((rcTo && rcTo.exists && rcTo.data().list) || []), ...(rc.data().list || [])].slice(0, 50) }).catch(() => {});
+    for (const d of (await db.collection("attendance").get().catch(() => ({ docs:[] }))).docs){ const a = d.data().absent || []; if (a.includes(from)) await d.ref.update({ absent:[...new Set(a.map(x => x === from ? to : x))] }).catch(() => {}); }
+    for (const d of (await db.collection("signups").get().catch(() => ({ docs:[] }))).docs){ const v = d.data(), u = v.uids || []; if (!u.includes(from)) continue;
+      const names = { ...(v.names || {}) }; if (names[from] && !names[to]) names[to] = names[from]; delete names[from];
+      await d.ref.set({ ...v, uids:[...new Set(u.map(x => x === from ? to : x))], names }).catch(() => {}); }
+    for (const d of (await db.collection("champions").get().catch(() => ({ docs:[] }))).docs){ const v = d.data(); let ch = false;
+      const w = Object.fromEntries(Object.entries(v.w || {}).map(([k, arr]) => [k, (arr || []).map(x => x && x.id === from ? (ch = true, { ...x, id:to }) : x)]));
+      if (ch) await d.ref.set({ ...v, w }).catch(() => {}); }
+    step("Profil…");
+    const pf = (await db.doc("users/" + from).get()).data() || {}, pt = (await db.doc("users/" + to).get()).data() || {}, patch = {};
+    for (const k of ["bodyweight", "sex", "birthYear", "photo", "goals"]) if (pf[k] != null && pt[k] == null) patch[k] = pf[k];
+    if (Object.keys(patch).length) await db.doc("users/" + to).update(patch).catch(() => {});
+    step("Usuwanie starego konta…");
+    for (const d of old) await d.ref.delete().catch(() => {});
+    await db.doc("plans/" + from).delete().catch(() => {}); await db.doc("records/" + from).delete().catch(() => {});
+    for (const c of ["drafts", "approvals", "technique", "ideas", "feedback"]) for (const d of (await db.collection(c).where("user_id", "==", from).get().catch(() => ({ docs:[] }))).docs) await d.ref.delete().catch(() => {});
+    await db.doc("ranking/" + from).delete().catch(() => {}); await db.doc("users/" + from).delete();
+    return out; }),
   /* trainer's comment to a result (one per training log) */
   feedbackOf: uid => wrap(async () => list(await db.collection("feedback").where("user_id", "==", uid).get())),
   allFeedback: () => wrap(async () => list(await db.collection("feedback").get())),
@@ -799,57 +833,78 @@ HZ.setsText = (e, withRir = true) => {
 
 /* ---------- progress & chart ---------- */
 const progSel = {}, progMetric = {};
-HZ.progressView = (logs, title, key, rerender) => {
+HZ.progressView = (logs, title, key, rerender, po = {}) => {
   const { fmtDate, fmtKg, bandName, bandIdx, exById } = HZ;
   const sorted = [...logs].sort((a,b) => (a.date||"").localeCompare(b.date||""));
   if (!sorted.length) return [el("div", { class:"empty" }, el("h3", { text:"Tu pojawią się postępy" }), el("p", { class:"small", text:"Po pierwszym zapisanym treningu zobaczysz wykres dla każdego ćwiczenia i średnie zmęczenie." }))];
   const all = sorted.flatMap(l => l.entries || []);
-  const keyOf = e => e.exId + "|" + (e.type || "kg");
-  const exIds = [...new Set(all.map(keyOf))];
-  const typesOf = id => new Set(all.filter(e => e.exId === id).map(e => e.type || "kg"));
-  const nameOf = k => { const [id, t] = k.split("|"); const n = (exById(id) || {}).name || (all.find(e => e.exId === id) || {}).exName || "Ćwiczenie";
-    return typesOf(id).size > 1 ? `${n} (${HZ.MODE_LABEL[t].toLowerCase()})` : n; };
+  /* one chart per exercise: band, no band and added weight are put on ONE scale (effective kg), so a weaker band, no band or more weight all go UP */
+  const exIds = [...new Set(all.map(e => e.exId))];
+  const nameOf = id => (exById(id) || {}).name || (all.find(e => e.exId === id) || {}).exName || "Ćwiczenie";
   const fat = sorted.filter(l => l.fatigue != null);
   const avgF = fat.length ? fat.reduce((a,l) => a + l.fatigue, 0) / fat.length : null;
   if (!exIds.includes(progSel[key])) progSel[key] = exIds[0];
   const cur = progSel[key];
-  const [curId, curType] = cur.split("|");
-  const ex = { ...(exById(curId) || { id:curId }), type:curType };
+  const exBase = exById(cur) || { id:cur };
   const out = [el("div", { class:"card" }, el("h2", { text:title }),
     el("div", { class:"grid3" },
       el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Treningi" }), el("span", { class:"v", text:sorted.length })),
       el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Z grupą" }), el("span", { class:"v", text:sorted.filter(l => !l.own).length })),
       el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Śr. zmęczenie" }), el("span", { class:"v", text: avgF == null ? "–" : avgF.toLocaleString("pl-PL", { maximumFractionDigits:1 }) }))))];
   { const lc = HZ.liftsCard(sorted); if (lc) out.push(lc); }
-  const byReps = progMetric[key] === "reps" || (ex.type !== "kg" && ex.type !== "band");
+  const bands = S.config.bands || [], bw = Number(po.bw) > 0 ? Number(po.bw) : null, bwUse = bw || 75;
+  const entries = sorted.flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e0 => ({ l, e:HZ.workEntry(e0), raw:e0 }))).filter(x => x.e);
+  const isBw = HZ.isBwExercise(exBase) || entries.some(x => (x.e.type || "kg") === "band");
+  const secs = entries.some(x => HZ.isSec(x.e));
+  const weighted = !secs && entries.some(x => ["kg", "band"].includes(x.e.type || "kg") && x.e.sets.some(s => s.load != null && s.load !== ""));
+  /* effective kg of one set: body weight − band help (+ added weight); plain weight for barbell lifts */
+  const assistOf = id => { if (id === "none") return 0; const b = bands.find(b => b.id === id); if (!b) return null; const kg = HZ.bandKgMid(b); return kg > 0 ? kg : (bands.length - bandIdx(id)) * 5; };
+  const effOf = (e, st) => { const t = e.type || "kg";
+    if (t === "band"){ const a = assistOf(st.load); return a == null ? null : Math.max(1, bwUse - a); }
+    if (t === "kg" && typeof st.load === "number") return (isBw ? bwUse : 0) + st.load;
+    if (t === "kg" && isBw && (st.load == null || st.load === "")) return bwUse;
+    return null; };
+  const loadTxt = (e, st) => (e.type || "kg") === "band" ? (st.load === "none" ? "bez gumy" : "guma " + bandName(st.load).toLowerCase()) : isBw ? (st.load > 0 ? `+${fmtKg(st.load)} kg` : "masa ciała") : `${fmtKg(st.load)} kg`;
+  const metrics = weighted ? [["str", "Siła"], ["load", isBw ? "Ciężar / guma" : "Ciężar"], ["reps", "Powtórzenia"]] : [["reps", secs ? "Czas" : "Powtórzenia"]];
+  if (!metrics.some(m => m[0] === progMetric[key])) progMetric[key] = metrics[0][0];
+  const metric = progMetric[key], r05 = v => Math.round(v * 2) / 2;
   const pts = [];
-  for (const l of sorted) for (const e0 of (l.entries || [])) if (keyOf(e0) === cur){
-    const e = HZ.workEntry(e0); if (!e) continue;
-    const load = HZ.workLoad(e); let y, lbl;
-    const repsTxt = e.sets.map(s => s.reps).join("/");
-    if (byReps){ y = e.sets.reduce((a,s) => a + (s.reps || 0), 0); lbl = `${y} powt. (${repsTxt})` + (ex.type === "kg" ? ` · ${fmtKg(Math.max(...e.sets.map(s => s.load || 0)))} kg` : ex.type === "band" ? ` · ${bandName(load)}` : ""); }
-    else if (ex.type === "kg"){ y = Math.max(...e.sets.map(s => s.load || 0)); lbl = `${fmtKg(y)} kg · ${e.sets.map(s => s.reps).join("/")}`; }
-    else if (ex.type === "band"){ const i = load === "none" ? S.config.bands.length : bandIdx(load); if (i < 0) continue; y = i; lbl = `${bandName(load)} · ${e.sets.map(s => s.reps).join("/")}`; }
-    else { y = e.sets.reduce((a,s) => a + (s.reps||0), 0); lbl = `${y} powt. łącznie`; }
-    pts.push({ x:l.date, y, label:`${fmtDate(l.date)}: ${lbl}`, fatigue:l.fatigue });
+  for (const { l, e } of entries){
+    const sets = e.sets.filter(st => st.reps > 0); if (!sets.length) continue;
+    const repsTxt = sets.map(st => st.reps).join("/");
+    if (metric === "reps" && !weighted){ const y = secs ? Math.max(...sets.map(st => st.reps)) : sets.reduce((a, st) => a + st.reps, 0);
+      pts.push({ x:l.date, y, label:`${fmtDate(l.date)}: ${secs ? `najdłużej ${y} s (${repsTxt} s)` : `${y} powt. łącznie (${repsTxt})`}`, fatigue:l.fatigue }); continue; }
+    const withEff = sets.map(st => ({ st, eff:effOf(e, st) })).filter(x => x.eff != null); if (!withEff.length) continue;
+    const top = withEff.reduce((a, b) => b.eff > a.eff || (b.eff === a.eff && b.st.reps > a.st.reps) ? b : a);
+    const desc = `${loadTxt(e, top.st)} × ${repsTxt}`;
+    if (metric === "str"){ const best = withEff.reduce((a, b) => HZ.e1rm(b.eff, b.st.reps) > HZ.e1rm(a.eff, a.st.reps) ? b : a), y = r05(HZ.e1rm(best.eff, best.st.reps));
+      pts.push({ x:l.date, y, label:`${fmtDate(l.date)}: ${desc} → siła ${fmtKg(y)} kg`, fatigue:l.fatigue }); }
+    else if (metric === "load") pts.push({ x:l.date, y:r05(top.eff), label:`${fmtDate(l.date)}: ${loadTxt(e, top.st)}${isBw ? ` = ${fmtKg(r05(top.eff))} kg` : ""} · ${repsTxt}`, fatigue:l.fatigue });
+    else { /* reps on the heaviest load of the day; a new load starts a new piece of the line, so fewer reps on more weight is not a drop */
+      const reps = Math.max(...withEff.filter(x => x.eff === top.eff).map(x => x.st.reps)), seg = r05(top.eff), prev = pts[pts.length - 1];
+      const mark = prev && prev.seg !== seg ? (seg > prev.seg ? "▲ " : "▼ ") + loadTxt(e, top.st) : !prev ? loadTxt(e, top.st) : null;
+      pts.push({ x:l.date, y:reps, seg, mark, label:`${fmtDate(l.date)}: ${reps} powt. na ${loadTxt(e, top.st)} (${repsTxt})`, fatigue:l.fatigue }); }
   }
   const sel = el("select", { id:"prog-" + key, "aria-label":"Ćwiczenie", onchange(e){ progSel[key] = e.target.value; rerender(); } }, exIds.map(id => el("option", { value:id, text:nameOf(id) })));
   sel.value = cur;
-  const ticks = ex.type === "band" && !byReps ? [...S.config.bands.map((b,i) => ({ v:i, t:b.name })), { v:S.config.bands.length, t:"bez gumy" }] : null;
-  const yLabel = byReps ? "Powtórzenia łącznie w seriach roboczych" : ex.type === "kg" ? "Największy ciężar w treningu (kg)" : ex.type === "band" ? "Guma (wyżej = mniejsza asysta)" : "Powtórzenia łącznie";
-  const rows = [...sorted].reverse().flatMap(l => (l.entries || []).filter(e => keyOf(e) === cur).map(e => el("tr", {},
+  const bwNote = isBw ? (bw ? ` Liczone z Twoją masą ciała (${fmtKg(bw)} kg).` : " Przyjęto 75 kg masy ciała – wpisz swoją w Koncie, żeby wynik był dokładny.") : "";
+  const yLabel = metric === "str" ? `Siła = szacowany ciężar na 1 powtórzenie. Rośnie, gdy dokładasz ciężar, bierzesz słabszą gumę, ćwiczysz bez gumy albo robisz więcej powtórzeń – nawet jeśli przy większym ciężarze powtórzeń jest mniej.${bwNote}`
+    : metric === "load" ? (isBw ? `Najcięższa seria w kg: masa ciała − pomoc gumy (+ dociążenie). Słabsza guma, brak gumy i dociążenie = wykres w górę.${bwNote}` : "Najcięższa seria w treningu (kg).")
+    : weighted ? "Najwięcej powtórzeń w serii na najcięższym ciężarze danego dnia. Gdy zmieniasz ciężar lub gumę, linia zaczyna się od nowa (▲ = cięższy), więc mniej powtórzeń na większym ciężarze to nie spadek."
+    : secs ? "Najdłuższa seria (sekundy)." : "Powtórzenia łącznie w seriach roboczych.";
+  const rows = [...sorted].reverse().flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e => el("tr", {},
     el("td", { text: fmtDate(l.date) + (l.own ? " (własny)" : "") }),
     el("td", { text: HZ.setsText(e, false) }),
     el("td", { text: e.sets.filter(s => !s.warmup).map(s => s.rir ?? "–").join("/") }),
     el("td", { text: l.fatigue ?? "–" }))));
+  const fmtY = metric === "reps" ? v => String(Math.round(v)) + (secs ? " s" : "") : v => fmtKg(v);
   out.push(el("div", { class:"card" },
     el("div", { class:"row between" }, el("h3", { text:"Wykres postępu" }), el("div", { style:"flex:1 1 180px;max-width:260px" }, sel)),
-    ex.type === "kg" || ex.type === "band" ? el("div", { class:"modes", role:"group", "aria-label":"Co pokazać na wykresie" },
-      [["load", ex.type === "kg" ? "Ciężar" : "Guma"], ["reps", "Powtórzenia"]].map(([m, t]) => el("button", { type:"button", "aria-pressed":String((byReps ? "reps" : "load") === m),
-        onclick(){ progMetric[key] = m; rerender(); }, text:t }))) : null,
+    metrics.length > 1 ? el("div", { class:"modes", role:"group", "aria-label":"Co pokazać na wykresie" },
+      metrics.map(([m, t]) => el("button", { type:"button", "aria-pressed":String(metric === m), onclick(){ progMetric[key] = m; rerender(); }, text:t }))) : null,
     el("span", { class:"small muted", text:yLabel }),
-    compareRow(pts, byReps ? { type:"reps" } : ex),
-    pts.length ? HZ.lineChart(pts, { ticks, fmt: ex.type === "kg" && !byReps ? v => fmtKg(v) : v => String(Math.round(v)) }) : el("p", { class:"muted", text:"Brak danych." }),
+    compareRow(pts, metric === "reps" ? { type:"reps", secs } : { type:"kg" }),
+    pts.length ? HZ.lineChart(pts, { fmt:fmtY }) : el("p", { class:"muted", text:"Brak danych." }),
     el("div", { class:"tablewrap" }, el("table", {},
       el("thead", {}, el("tr", {}, el("th", { text:"Data" }), el("th", { text:"Serie" }), el("th", { text:"RIR" }), el("th", { text:"Zmęcz." }))),
       el("tbody", {}, rows)))));
@@ -862,16 +917,18 @@ function compareRow(pts, ex){
   const sign = v => (v > 0 ? "+" : v < 0 ? "−" : "±") ;
   const fmt = (a, b) => {
     const d = a.y - b.y;
-    if (ex.type === "reps") return `${sign(d)}${Math.abs(d)} powt.` + (b.y > 0 && d ? ` (${sign(d)}${Math.round(Math.abs(d) / b.y * 100)}%)` : "");
+    if (ex.type === "reps" && a.seg != null && b.seg != null && a.seg !== b.seg) return a.seg > b.seg ? `▲ cięższy (+${HZ.fmtKg(a.seg - b.seg)} kg)` : `▼ lżejszy (−${HZ.fmtKg(b.seg - a.seg)} kg)`;
+    if (ex.type === "reps") return `${sign(d)}${Math.abs(d)}${ex.secs ? " s" : " powt."}` + (b.y > 0 && d ? ` (${sign(d)}${Math.round(Math.abs(d) / b.y * 100)}%)` : "");
     if (ex.type === "kg") return `${sign(d)}${HZ.fmtKg(Math.abs(d))} kg` + (b.y > 0 && d ? ` (${sign(d)}${Math.round(Math.abs(d) / b.y * 100)}%)` : "");
     return d === 0 ? "ta sama guma" : `${Math.abs(d)} ${d > 0 ? "słabsz" : "mocniejsz"}${Math.abs(d) === 1 ? "a guma" : "e gumy"}`;
   };
-  const cls = d => d > 0 ? "up" : d < 0 ? "down" : "";
-  const tile = (label, a, b) => el("div", { class:"stat cmp " + cls(a.y - b.y) }, el("span", { class:"eyebrow", text:label }), el("span", { class:"v", style:"font-size:1.3rem", text:fmt(a, b) }), el("span", { class:"small muted", text:`${HZ.fmtDate(b.x)} → ${HZ.fmtDate(a.x)}` }));
+  const cls = (a, b) => { const d = a.seg != null && b.seg != null && a.seg !== b.seg ? a.seg - b.seg : a.y - b.y; return d > 0 ? "up" : d < 0 ? "down" : ""; };
+  const tile = (label, a, b) => el("div", { class:"stat cmp " + cls(a, b) }, el("span", { class:"eyebrow", text:label }), el("span", { class:"v", style:"font-size:1.3rem", text:fmt(a, b) }), el("span", { class:"small muted", text:`${HZ.fmtDate(b.x)} → ${HZ.fmtDate(a.x)}` }));
   return el("div", { class:"grid2" }, tile("Vs poprzedni trening", last, prev), tile("Od pierwszego treningu", last, first));
 }
 function niceStep(raw){ const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
 HZ.lineChart = (pts, { ticks, fmt }) => {
+  const hasSeg = pts.some(p => p.seg != null);
   const W = 360, H = 190, L = ticks ? 74 : 40, R = 14, T = 14, B = 26;
   const ys = pts.map(p => p.y); let lo = Math.min(...ys), hi = Math.max(...ys);
   if (ticks){ lo = 0; hi = Math.max(1, ticks.length - 1); } else { const pad = (hi - lo) * 0.15 || Math.max(1, hi * 0.1); lo = Math.max(0, lo - pad); hi = hi + pad; }
@@ -882,8 +939,10 @@ HZ.lineChart = (pts, { ticks, fmt }) => {
   const font = { "font-size":11, fill:"var(--muted)", "font-family":"system-ui, sans-serif" };
   const svg = sv("svg", { class:"chart", viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":"Wykres postępu" },
     tickVals.map(t => sv("g", {}, sv("line", { x1:L, x2:W-R, y1:y(t.v), y2:y(t.v), stroke:"var(--line)", "stroke-width":1 }), sv("text", { x:L-6, y:y(t.v)+4, "text-anchor":"end", ...font }, t.t))),
-    pts.length > 1 ? sv("path", { d:`M${x(0)},${H-B} ` + pts.map((p,i) => `L${x(i)},${y(p.y)}`).join(" ") + ` L${x(pts.length-1)},${H-B} Z`, fill:"var(--accent)", "fill-opacity":0.1, stroke:"none" }) : null,
-    pts.length > 1 ? sv("path", { d:pts.map((p,i) => `${i ? "L" : "M"}${x(i)},${y(p.y)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2, "stroke-linejoin":"round" }) : null,
+    pts.length > 1 && !hasSeg ? sv("path", { d:`M${x(0)},${H-B} ` + pts.map((p,i) => `L${x(i)},${y(p.y)}`).join(" ") + ` L${x(pts.length-1)},${H-B} Z`, fill:"var(--accent)", "fill-opacity":0.1, stroke:"none" }) : null,
+    pts.length > 1 ? sv("path", { d:pts.map((p,i) => `${i && (!hasSeg || pts[i-1].seg === p.seg) ? "L" : "M"}${x(i)},${y(p.y)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2, "stroke-linejoin":"round" }) : null,
+    hasSeg ? pts.map((p,i) => i && pts[i-1].seg !== p.seg ? sv("line", { x1:(x(i-1) + x(i)) / 2, x2:(x(i-1) + x(i)) / 2, y1:T, y2:H-B, stroke:"var(--muted)", "stroke-width":1, "stroke-dasharray":"3 3", opacity:.6 }) : null) : null,
+    hasSeg ? pts.map((p,i) => p.mark ? sv("text", { x:x(i), y:H - B - 4, "text-anchor": i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle", "font-size":9.5, "font-weight":700, fill: p.mark.startsWith("▼") ? "var(--muted)" : "var(--accent)", "font-family":"system-ui, sans-serif" }, p.mark) : null) : null,
     !ticks && pts.length <= 10 ? pts.map((p,i) => sv("text", { x:x(i), y:y(p.y) - 9, "text-anchor": i === 0 && pts.length > 1 ? "start" : i === pts.length - 1 && pts.length > 1 ? "end" : "middle", "font-size":11, "font-weight":600, fill:"var(--ink)", "font-family":"system-ui, sans-serif" }, fmt(p.y))) : null,
     pts.map((p,i) => sv("circle", { cx:x(i), cy:y(p.y), r: i === pts.length-1 ? 5 : 3.5, fill: i === pts.length-1 ? "var(--accent)" : "var(--surface)", stroke:"var(--accent)", "stroke-width":2 })),
     sv("text", { x:L, y:H-6, ...font }, HZ.fmtDate(pts[0].x)),

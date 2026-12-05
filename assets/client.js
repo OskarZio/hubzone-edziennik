@@ -177,7 +177,7 @@ function body(){
     HZ.recordsCard(C.records),
     S.config.rankingEnabled && C.profile.consent && C.profile.consent.ranking ? HZ.trophyCase(C.session.user.id) : null,
     commentsCard(),
-    ...(C.logs.length ? [document.documentElement.classList.contains("ux-simple") ? null : HZ.progressLegend(), HZ.personalStats(C.logs, "Twoje statystyki", C.appr), ...HZ.progressView(C.logs, "Twoje postępy", "me", render)] : HZ.progressView(C.logs, "Twoje postępy", "me", render))];
+    ...(C.logs.length ? [document.documentElement.classList.contains("ux-simple") ? null : HZ.progressLegend(), HZ.personalStats(C.logs, "Twoje statystyki", C.appr), ...HZ.progressView(C.logs, "Twoje postępy", "me", render, { bw: C.profile && C.profile.bodyweight })] : HZ.progressView(C.logs, "Twoje postępy", "me", render, { bw: C.profile && C.profile.bodyweight }))];
   if (C.tab === "own" && S.config.ownEnabled) return ownView();
   if (C.tab === "account") return accountView();
   if (C.tab === "fame" && S.config.rankingEnabled){ if (!C.rankRows && !C.rankLoading){ C.rankLoading = true; loadRanking().finally(() => { C.rankLoading = false; }); }

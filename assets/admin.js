@@ -709,7 +709,7 @@ async function setManualConsent(c, patch, extra = {}){
 
 /* ---------- clients ---------- */
 async function openClient(id){
-  A.tab = "clients"; HZ.LS.set("hz-admin-tab", "clients"); A.clientId = id; A.clientLogs = null; A.clientTech = null; render();
+  A.tab = "clients"; HZ.LS.set("hz-admin-tab", "clients"); A.clientId = id; A.clientLogs = null; A.clientTech = null; A.mergeTo = null; A.mergeOk = false; render();
   HZ.api.techniqueOf(id).then(r => { A.clientTech = (r && r.data) || []; render(); });
   HZ.api.planOf(id).then(r => { A.clientPlan = (r && r.data) || {}; render(); });
   const { data, error } = await HZ.api.logsOf(id);
@@ -730,6 +730,22 @@ function clientsView(){
                 A.clients = A.clients.filter(x => x.id !== c.id); A.clientId = null; A.confirmDelClient = null; A.rankRows = null; toast("Usunięto dane klienta"); render(); }, text:"Usuń na stałe" }),
               el("button", { onclick(){ A.confirmDelClient = null; render(); }, text:"Anuluj" })))
         : el("button", { class:"ghost", onclick(){ A.confirmDelClient = c.id; render(); }, text: c.manual ? "Usuń klienta" : "Usuń dane klienta (RODO)" }));
+    /* merge: old account (this one) → new account */
+    const others = A.clients.filter(x => x.id !== c.id && !x.isAdmin && !x.is_admin).sort((a, b) => (a.name || "").localeCompare(b.name || "", "pl"));
+    const mergeBox = others.length ? el("details", { class:"merge", open: A.mergeTo ? true : null },
+      el("summary", { class:"small", text:"🔀 Przenieś dane do innego konta (połącz konta)" }),
+      el("p", { class:"small muted", text:`Gdy ktoś założył nowe konto (np. nowy e-mail albo logowanie przez Google), przenieś tu wszystko ze starego: wyniki, komentarze, plan, rekordy, obecność, zapisy i wygrane talerze. Konto „${c.name || "to"}” zostanie potem usunięte. Jeśli nowe konto ma już wynik z tego samego treningu, zostaje ten z nowego.` }),
+      el("label", { class:"f" }, "Nowe konto (docelowe)", el("select", { id:"merge-to", onchange(e){ A.mergeTo = e.target.value || null; A.mergeOk = false; render(); } },
+        el("option", { value:"", text:"– wybierz –" }), others.map(o => el("option", { value:o.id, selected: A.mergeTo === o.id || null, text:`${o.name || "Bez imienia"}${o.email ? " · " + o.email : o.guest ? " · gość" : o.manual ? " · bez konta" : ""}` })))),
+      A.mergeTo ? el("label", { class:"row small", style:"flex-wrap:nowrap;gap:6px;cursor:pointer" }, el("input", { type:"checkbox", style:"width:auto", checked: A.mergeOk || null, onchange(e){ A.mergeOk = e.target.checked; render(); } }),
+        el("span", { text:`Rozumiem: dane z „${c.name || "tego konta"}” trafią do „${(others.find(o => o.id === A.mergeTo) || {}).name || "nowego konta"}”, a stare konto zostanie usunięte. Tego nie da się cofnąć.` })) : null,
+      A.mergeTo ? el("button", { class:"primary", disabled: !A.mergeOk || A.merging || null, async onclick(ev){
+        const btn = ev.currentTarget, to = A.mergeTo; A.merging = true; btn.disabled = true;
+        const { data, error } = await HZ.api.mergeAccounts(c.id, to, t => { btn.textContent = t; });
+        A.merging = false;
+        if (error){ toast(HZ.dbError(error)); btn.disabled = false; btn.textContent = "Przenieś dane"; return; }
+        A.clients = A.clients.filter(x => x.id !== c.id); A.mergeTo = null; A.mergeOk = false; A.rankRows = null; A.allLogs = null; openClient(to);
+        toast(`Przeniesiono ${data.logs} ${HZ.plural(data.logs, "wynik", "wyniki", "wyników")}${data.skipped ? ` (${data.skipped} pominięto – były już na nowym koncie)` : ""}`); render(); }, text:"Przenieś dane" }) : null) : null;
     const consentBar = el("div", { class:"stack", style:"gap:6px" }, c.photo ? el("div", { class:"row", style:"flex-wrap:nowrap" }, HZ.avatar(c, "av"), el("span", { class:"small muted", text:"Zdjęcie profilowe klienta" }),
         el("button", { class:"ghost small", async onclick(e){ e.currentTarget.disabled = true; const { error } = await HZ.api.setPhoto(c.id, null); if (error){ toast(HZ.dbError(error)); return; } c.photo = null; A.rankRows = null; toast("Usunięto zdjęcie klienta"); render(); refreshRanking().then(render).catch(() => {}); }, text:"Usuń zdjęcie" })) : null,
       el("p", { class:"small muted", text: c.manual
@@ -758,8 +774,8 @@ function clientsView(){
       el("span", {}, el("b", { text:"Klient zaawansowany" }), " – widzi funkcje, które w ustawieniach są włączone „dla zaawansowanych” (np. RIR)."));
     const goals = HZ.feat("goals") ? HZ.goalsCard(c.goals || [], A.clientLogs || [], async next => { const { error } = await HZ.api.setGoals(c.id, next);
         if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; } c.goals = next; toast("Zapisano cele klienta"); render(); }, { key:"c-" + c.id, by:"coach", rerender:render, title:"Cele klienta", empty:"Brak celów. Dodaj cel, a klient zobaczy go u siebie z paskiem postępu." }) : null;
-    return [el("div", { class:"row" }, el("button", { onclick(){ A.clientId = null; render(); }, text:"← Wszyscy klienci" }), el("span", { class:"small muted", text:c.email || "" })), clientSummary(c), goals, recordsEditor(c), pastCard(c), advBar, planCard(c), S.config.features.custom ? customCard(c) : null, techHistory(c), delBar, consentBar, bwBar,
-      ...(A.clientLogs ? [A.clientLogs.length ? HZ.personalStats(A.clientLogs, `Statystyki: ${c.name || "klient"}`, A.appr || {}) : null, ...HZ.progressView(A.clientLogs, c.name || "Klient", "c-" + A.clientId, render)] : [el("div", { class:"empty", text:"Wczytuję historię…" })])];
+    return [el("div", { class:"row" }, el("button", { onclick(){ A.clientId = null; render(); }, text:"← Wszyscy klienci" }), el("span", { class:"small muted", text:c.email || "" })), clientSummary(c), goals, recordsEditor(c), pastCard(c), advBar, planCard(c), S.config.features.custom ? customCard(c) : null, techHistory(c), delBar, mergeBox, consentBar, bwBar,
+      ...(A.clientLogs ? [A.clientLogs.length ? HZ.personalStats(A.clientLogs, `Statystyki: ${c.name || "klient"}`, A.appr || {}) : null, ...HZ.progressView(A.clientLogs, c.name || "Klient", "c-" + A.clientId, render, { bw: c.bodyweight })] : [el("div", { class:"empty", text:"Wczytuję historię…" })])];
   }
   const nameIn = el("input", { id:"manual-name", maxlength:"60", placeholder:"Imię (i nazwisko)" });
   const infIn = el("input", { id:"manual-inf", type:"checkbox", style:"width:auto;margin-top:3px" });
