@@ -868,6 +868,15 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
     if (t === "kg" && typeof st.load === "number") return (isBw ? bwUse : 0) + st.load;
     if (t === "kg" && isBw && (st.load == null || st.load === "")) return bwUse;
     return null; };
+  /* strength counts only heavy sets (1–5 reps): 10×10 on a light weight says little about strength; an exercise never done for ≤5 reps uses all sets */
+  const HEAVY = 5, everHeavy = id => all.some(e => e.exId === id && (e.sets || []).some(st => !st.warmup && st.reps > 0 && st.reps <= HEAVY));
+  /* shown WITHOUT body weight: barbell = load, pull-ups/dips = added kg (+) or band help (−) */
+  const net = (v, bwx) => bwx ? v - bwUse : v;
+  const sgn = (v, bwx) => bwx ? (v > 0 ? "+" : v < 0 ? "−" : "") + fmtKg(Math.abs(v)) : fmtKg(v);
+  const strOf = (e, bwx, heavyOnly) => { let best = null;
+    for (const st of e.sets){ if (!(st.reps > 0) || (heavyOnly && st.reps > HEAVY)) continue; const f = effOf(e, st, bwx); if (f == null) continue;
+      const v = HZ.e1rm(f, Math.min(st.reps, heavyOnly ? HEAVY : 12)); if (!best || v > best.v) best = { v, st }; }
+    return best ? { y:Math.round(net(best.v, bwx) * 2) / 2, st:best.st } : null; };
   const loadTxt = (e, st) => (e.type || "kg") === "band" ? (st.load === "none" ? "bez gumy" : "guma " + bandName(st.load).toLowerCase()) : isBw ? (st.load > 0 ? `+${fmtKg(st.load)} kg` : "masa ciała") : `${fmtKg(st.load)} kg`;
   /* overall: sum of the main lifts' strength (estimated 1-rep max); a lift not done that day keeps its last value */
   if (cur === ALL){
@@ -875,27 +884,27 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
     const last = {}, first = {}, ptsA = [];
     for (const l of sorted){ let touched = false;
       for (const e0 of l.entries || []){ if (!mainIds.includes(e0.exId)) continue; const e = HZ.workEntry(e0); if (!e || HZ.isSec(e)) continue;
-        const v = Math.max(0, ...e.sets.filter(st => st.reps > 0).map(st => { const f = effOf(e, st, bwOf(e0.exId)); return f == null ? 0 : HZ.e1rm(f, st.reps); }));
-        if (v > 0){ last[e0.exId] = r05(v); if (first[e0.exId] == null) first[e0.exId] = r05(v); touched = true; } }
+        const b = strOf(e, bwOf(e0.exId), everHeavy(e0.exId)); if (!b) continue;
+        last[e0.exId] = b.y; if (first[e0.exId] == null) first[e0.exId] = b.y; touched = true; }
       if (touched && Object.keys(last).length) ptsA.push({ x:l.date, y:r05(Object.values(last).reduce((a, b) => a + b, 0)),
-        label:`${fmtDate(l.date)}: razem ${fmtKg(r05(Object.values(last).reduce((a, b) => a + b, 0)))} kg · ` + mainIds.filter(id => last[id] != null).map(id => `${nameOf(id)} ${fmtKg(last[id])}`).join(", "), fatigue:l.fatigue }); }
+        label:`${fmtDate(l.date)}: razem ${fmtKg(r05(Object.values(last).reduce((a, b) => a + b, 0)))} kg · ` + mainIds.filter(id => last[id] != null).map(id => `${nameOf(id)} ${sgn(last[id], bwOf(id))}`).join(", "), fatigue:l.fatigue }); }
     const sel = el("select", { id:"prog-" + key, "aria-label":"Ćwiczenie", onchange(e){ progSel[key] = e.target.value; rerender(); } },
       el("option", { value:ALL, text:"⭐ Wszystkie boje główne" }), exIds.map(id => el("option", { value:id, text:nameOf(id) })));
     sel.value = ALL;
     const chips = el("div", { class:"lift-chips" }, mainIds.filter(id => last[id] != null).map(id => { const d = last[id] - first[id];
       return el("button", { type:"button", class:"lift-chip " + (d > 0 ? "up" : d < 0 ? "down" : ""), onclick(){ progSel[key] = id; rerender(); } },
-        el("b", { text:nameOf(id) }), el("span", { text:`${fmtKg(last[id])} kg` }), el("small", { text: d ? `${d > 0 ? "+" : "−"}${fmtKg(Math.abs(d))} kg (${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) / first[id] * 100)}%)` : "bez zmian" })); }));
+        el("b", { text:nameOf(id) }), el("span", { text:`${sgn(last[id], bwOf(id))} kg` }), el("small", { text: d ? `${d > 0 ? "+" : "−"}${fmtKg(Math.abs(d))} kg` + (first[id] > 0 && !bwOf(id) ? ` (${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) / first[id] * 100)}%)` : "") : "bez zmian" })); }));
     out.push(el("div", { class:"card" },
       el("div", { class:"row between" }, el("h3", { text:"Wykres postępu" }), el("div", { style:"flex:1 1 180px;max-width:260px" }, sel)),
-      el("span", { class:"small muted", text:`Siła razem = suma szacowanego ciężaru na 1 powtórzenie z bojów głównych (${mainIds.map(nameOf).join(", ")}). Guma, brak gumy i dociążenie są przeliczone na kg${bw ? "" : " (przyjęto 75 kg masy ciała – wpisz swoją w Koncie)"}. Bój, którego danego dnia nie było, liczy się z ostatniego wyniku.` }),
-      compareRow(ptsA, { type:"kg" }),
+      el("span", { class:"small muted", text:`Siła razem = suma siły z bojów głównych (${mainIds.map(nameOf).join(", ")}), bez masy ciała: przy podciąganiu i dipach liczy się dociążenie (+) albo pomoc gumy (−). Liczą się tylko ciężkie serie 1–5 powtórzeń. Bój, którego danego dnia nie było, liczy się z ostatniego wyniku.` }),
+      compareRow(ptsA, { type:"kg", noPct: mainIds.some(bwOf) }),
       ptsA.length ? HZ.lineChart(ptsA, { fmt:v => fmtKg(v) }) : el("p", { class:"muted", text:"Brak danych." }),
       el("span", { class:"small muted", text:"Kliknij bój, żeby zobaczyć jego wykres:" }), chips));
     return out;
   }
   const metrics = weighted ? [["str", "Siła"], ["load", isBw ? "Ciężar / guma" : "Ciężar"], ["reps", "Powtórzenia"]] : [["reps", secs ? "Czas" : "Powtórzenia"]];
   if (!metrics.some(m => m[0] === progMetric[key])) progMetric[key] = metrics[0][0];
-  const metric = progMetric[key], r05 = v => Math.round(v * 2) / 2;
+  const metric = progMetric[key], r05 = v => Math.round(v * 2) / 2, heavy = everHeavy(cur);
   const pts = [];
   for (const { l, e } of entries){
     const sets = e.sets.filter(st => st.reps > 0); if (!sets.length) continue;
@@ -905,9 +914,9 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
     const withEff = sets.map(st => ({ st, eff:effOf(e, st) })).filter(x => x.eff != null); if (!withEff.length) continue;
     const top = withEff.reduce((a, b) => b.eff > a.eff || (b.eff === a.eff && b.st.reps > a.st.reps) ? b : a);
     const desc = `${loadTxt(e, top.st)} × ${repsTxt}`;
-    if (metric === "str"){ const best = withEff.reduce((a, b) => HZ.e1rm(b.eff, b.st.reps) > HZ.e1rm(a.eff, a.st.reps) ? b : a), y = r05(HZ.e1rm(best.eff, best.st.reps));
-      pts.push({ x:l.date, y, label:`${fmtDate(l.date)}: ${desc} → siła ${fmtKg(y)} kg`, fatigue:l.fatigue }); }
-    else if (metric === "load") pts.push({ x:l.date, y:r05(top.eff), label:`${fmtDate(l.date)}: ${loadTxt(e, top.st)}${isBw ? ` = ${fmtKg(r05(top.eff))} kg` : ""} · ${repsTxt}`, fatigue:l.fatigue });
+    if (metric === "str"){ const b = strOf(e, isBw, heavy); if (!b) continue;
+      pts.push({ x:l.date, y:b.y, label:`${fmtDate(l.date)}: ${desc} → siła ${sgn(b.y, isBw)} kg`, fatigue:l.fatigue }); }
+    else if (metric === "load") pts.push({ x:l.date, y:r05(net(top.eff, isBw)), label:`${fmtDate(l.date)}: ${loadTxt(e, top.st)} · ${repsTxt}`, fatigue:l.fatigue });
     else { /* reps on the heaviest load of the day; a new load starts a new piece of the line, so fewer reps on more weight is not a drop */
       const reps = Math.max(...withEff.filter(x => x.eff === top.eff).map(x => x.st.reps)), seg = r05(top.eff), prev = pts[pts.length - 1];
       const mark = prev && prev.seg !== seg ? (seg > prev.seg ? "▲ " : "▼ ") + loadTxt(e, top.st) : !prev ? loadTxt(e, top.st) : null;
@@ -916,9 +925,9 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
   const sel = el("select", { id:"prog-" + key, "aria-label":"Ćwiczenie", onchange(e){ progSel[key] = e.target.value; rerender(); } },
     mainIds.length > 1 ? el("option", { value:ALL, text:"⭐ Wszystkie boje główne" }) : null, exIds.map(id => el("option", { value:id, text:nameOf(id) })));
   sel.value = cur;
-  const bwNote = isBw ? (bw ? ` Liczone z Twoją masą ciała (${fmtKg(bw)} kg).` : " Przyjęto 75 kg masy ciała – wpisz swoją w Koncie, żeby wynik był dokładny.") : "";
-  const yLabel = metric === "str" ? `Siła = szacowany ciężar na 1 powtórzenie. Rośnie, gdy dokładasz ciężar, bierzesz słabszą gumę, ćwiczysz bez gumy albo robisz więcej powtórzeń – nawet jeśli przy większym ciężarze powtórzeń jest mniej.${bwNote}`
-    : metric === "load" ? (isBw ? `Najcięższa seria w kg: masa ciała − pomoc gumy (+ dociążenie). Słabsza guma, brak gumy i dociążenie = wykres w górę.${bwNote}` : "Najcięższa seria w treningu (kg).")
+  const bwNote = isBw ? " Bez masy ciała: dociążenie to plus, pomoc gumy to minus (np. zielona −20 kg), bez gumy = 0." : "";
+  const yLabel = metric === "str" ? `Siła = szacowany ciężar na 1 powtórzenie, liczony tylko z ciężkich serii (1–5 powtórzeń)${heavy ? "" : " – tu nie było jeszcze serii do 5 powtórzeń, więc liczą się wszystkie"}. Rośnie, gdy dokładasz ciężar, bierzesz słabszą gumę albo robisz więcej powtórzeń w tych seriach.${bwNote}`
+    : metric === "load" ? (isBw ? `Najcięższa seria w treningu. Słabsza guma, brak gumy i dociążenie = wykres w górę.${bwNote}` : "Najcięższa seria w treningu (kg).")
     : weighted ? "Najwięcej powtórzeń w serii na najcięższym ciężarze danego dnia. Gdy zmieniasz ciężar lub gumę, linia zaczyna się od nowa (▲ = cięższy), więc mniej powtórzeń na większym ciężarze to nie spadek."
     : secs ? "Najdłuższa seria (sekundy)." : "Powtórzenia łącznie w seriach roboczych.";
   const rows = [...sorted].reverse().flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e => el("tr", {},
@@ -926,13 +935,13 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
     el("td", { text: HZ.setsText(e, false) }),
     el("td", { text: e.sets.filter(s => !s.warmup).map(s => s.rir ?? "–").join("/") }),
     el("td", { text: l.fatigue ?? "–" }))));
-  const fmtY = metric === "reps" ? v => String(Math.round(v)) + (secs ? " s" : "") : v => fmtKg(v);
+  const fmtY = metric === "reps" ? v => String(Math.round(v)) + (secs ? " s" : "") : v => sgn(v, isBw);
   out.push(el("div", { class:"card" },
     el("div", { class:"row between" }, el("h3", { text:"Wykres postępu" }), el("div", { style:"flex:1 1 180px;max-width:260px" }, sel)),
     metrics.length > 1 ? el("div", { class:"modes", role:"group", "aria-label":"Co pokazać na wykresie" },
       metrics.map(([m, t]) => el("button", { type:"button", "aria-pressed":String(metric === m), onclick(){ progMetric[key] = m; rerender(); }, text:t }))) : null,
     el("span", { class:"small muted", text:yLabel }),
-    compareRow(pts, metric === "reps" ? { type:"reps", secs } : { type:"kg" }),
+    compareRow(pts, metric === "reps" ? { type:"reps", secs } : { type:"kg", noPct:isBw }),
     pts.length ? HZ.lineChart(pts, { fmt:fmtY }) : el("p", { class:"muted", text:"Brak danych." }),
     el("div", { class:"tablewrap" }, el("table", {},
       el("thead", {}, el("tr", {}, el("th", { text:"Data" }), el("th", { text:"Serie" }), el("th", { text:"RIR" }), el("th", { text:"Zmęcz." }))),
@@ -948,7 +957,7 @@ function compareRow(pts, ex){
     const d = a.y - b.y;
     if (ex.type === "reps" && a.seg != null && b.seg != null && a.seg !== b.seg) return a.seg > b.seg ? `▲ cięższy (+${HZ.fmtKg(a.seg - b.seg)} kg)` : `▼ lżejszy (−${HZ.fmtKg(b.seg - a.seg)} kg)`;
     if (ex.type === "reps") return `${sign(d)}${Math.abs(d)}${ex.secs ? " s" : " powt."}` + (b.y > 0 && d ? ` (${sign(d)}${Math.round(Math.abs(d) / b.y * 100)}%)` : "");
-    if (ex.type === "kg") return `${sign(d)}${HZ.fmtKg(Math.abs(d))} kg` + (b.y > 0 && d ? ` (${sign(d)}${Math.round(Math.abs(d) / b.y * 100)}%)` : "");
+    if (ex.type === "kg") return `${sign(d)}${HZ.fmtKg(Math.abs(d))} kg` + (b.y > 0 && d && !ex.noPct ? ` (${sign(d)}${Math.round(Math.abs(d) / b.y * 100)}%)` : "");
     return d === 0 ? "ta sama guma" : `${Math.abs(d)} ${d > 0 ? "słabsz" : "mocniejsz"}${Math.abs(d) === 1 ? "a guma" : "e gumy"}`;
   };
   const cls = (a, b) => { const d = a.seg != null && b.seg != null && a.seg !== b.seg ? a.seg - b.seg : a.y - b.y; return d > 0 ? "up" : d < 0 ? "down" : ""; };
@@ -960,7 +969,7 @@ HZ.lineChart = (pts, { ticks, fmt }) => {
   const hasSeg = pts.some(p => p.seg != null);
   const W = 360, H = 190, L = ticks ? 74 : 40, R = 14, T = 14, B = 26;
   const ys = pts.map(p => p.y); let lo = Math.min(...ys), hi = Math.max(...ys);
-  if (ticks){ lo = 0; hi = Math.max(1, ticks.length - 1); } else { const pad = (hi - lo) * 0.15 || Math.max(1, hi * 0.1); lo = Math.max(0, lo - pad); hi = hi + pad; }
+  if (ticks){ lo = 0; hi = Math.max(1, ticks.length - 1); } else { const pad = (hi - lo) * 0.15 || Math.max(1, Math.abs(hi) * 0.1); lo = lo < 0 ? lo - pad : Math.max(0, lo - pad); hi = hi + pad; }
   if (hi === lo) hi = lo + 1;
   const x = i => pts.length === 1 ? (L + (W - R)) / 2 : L + i * (W - L - R) / (pts.length - 1);
   const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
