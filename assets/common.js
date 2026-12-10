@@ -1806,7 +1806,7 @@ HZ.seasonCard = (rows = [], o = {}) => { const S1 = HZ.SEASONS[HZ.SEASONS.length
     el("div", { class:"podium season-pod" }, order.map(i => { const r = find(S1.podium[i]);
       return el("button", { type:"button", class:`pod p${i + 1}`, onclick(){ if (r.id) HZ.profileSheet(r); } },
         el("span", { class:"pod-av" }, HZ.avatar(r, "av av-lg")), el("b", { class:"pod-name", text:S1.podium[i] }),
-        el("span", { class:"small muted", text:["Karnet open", "Kreatyna", "Podium"][i] })); })),
+        el("span", { class:"small muted", text:["Karnet open", "Trening personalny", "Kreatyna"][i] })); })),
     S1.note ? el("p", { class:"small muted", text:S1.note }) : null,
     el("p", { class:"small", text:`Sezon ${HZ.SEASON.n} trwa od ${f(HZ.SEASON.start)}: tabele liczą się od zera, ale Twoje rekordy zostają – nie ma ponownej kalibracji, a pobicia liczą się względem całej historii.` }));
 };

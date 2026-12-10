@@ -1068,3 +1068,4 @@ button.lift-chip{display:flex;flex-direction:column;align-items:flex-start;gap:2
 .season-pod{align-items:flex-end}
 .season-pod .pod{cursor:pointer;font:inherit;color:var(--ink)}
 .season-pod .pod-name{white-space:normal;overflow:visible;text-overflow:clip;font-size:1.05rem;line-height:1.15;text-align:center;word-break:break-word}
+.season-pod .pod .small{text-align:center;line-height:1.2}
