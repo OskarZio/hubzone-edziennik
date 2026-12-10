@@ -77,7 +77,7 @@ function view(){
   if (C.error) return [header(), el("div", { class:"empty" }, el("p", { text:C.error }), el("button", { onclick(){ C.loaded = false; render(); loadAll(); }, text:"Spróbuj ponownie" }))];
   if (!C.profile) return [header(), joinCard()];
   if ((C.onb != null && (C.preview || C.onbAccepted)) || (!C.profile.is_admin && (!HZ.consentOk(C.profile) || !onbDone() || C.onb != null))) return [onboarding()];
-  return [header(), HZ.tabBar([["today","Dzisiejszy trening","Trening"],["progress","Postępy"], S.config.rankingEnabled ? ["ranking","Ranking miesięczny","Miesięczny"] : null, S.config.rankingEnabled ? ["fame","Tabela wszech czasów","Tabela"] : null, S.config.ownEnabled ? ["own","Trening własny","Własny"] : null, ["account","Konto"]].filter(Boolean), C.tab, k => { C.tab = k; render(); }), ...body(), HZ.footer()];
+  return [header(), HZ.tabBar([["today","Dzisiejszy trening","Trening"],["progress","Postępy"], S.config.rankingEnabled ? ["ranking","Ranking miesięczny","Miesięczny"] : null, S.config.rankingEnabled ? ["fame","Tabela sezonu","Sezon"] : null, S.config.ownEnabled ? ["own","Trening własny","Własny"] : null, ["account","Konto"]].filter(Boolean), C.tab, k => { C.tab = k; render(); }), ...body(), HZ.footer()];
 }
 function header(){
   const wid = currentId(); const w = S.workouts.find(x => x.id === wid);
@@ -165,7 +165,8 @@ function rankingTab(){
   const nudge = lack.length && inRank && !isAdmin ? el("div", { class:"notice warn small", role:"status" }, el("b", { text:"Twój wynik siły jest szacunkowy (*). " }), `Uzupełnij ${lack.map(x => x === "płci" ? "płeć" : "masę ciała").join(" i ")} – wtedy rywalizujesz na równych zasadach. `,
     el("button", { type:"button", class:"link", onclick(){ HZ.rankMonth("adj"); render(); setTimeout(() => { const n = document.getElementById("acc-bw"); if (n) n.scrollIntoView({ block:"center" }); }, 60); }, text:"Uzupełnij teraz" })) : null;
   const um = Object.fromEntries(C.rankRows.map(u => [u.id, u]));
-  return [nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id),
+  const seasonEnd = HZ.todayISO() <= "2026-12-31" ? HZ.seasonCard(C.rankRows) : null;
+  return [seasonEnd, nudge, ...HZ.rankingView(C.rankRows, C.session.user.id, render, { relPrompt:prompt, message:HZ.myRankMessage(C.rankRows, C.session.user.id),
       afterPodium:HZ.allTimeBoard(C.rankRows, C.session.user.id, um, { limit:3, compact:true, onMore(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }) }),
     S.champs.length ? el("button", { class:"fame-link", onclick(){ C.tab = "fame"; render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Tabela – zwycięzcy miesięcy" }), el("span", { text:"›" })) : null];
 }

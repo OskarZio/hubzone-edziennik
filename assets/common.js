@@ -1034,7 +1034,7 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
      - calibration: the first HZ.CALIB sessions of an exercise are for finding the weight – no records, no progress; the best of them is the start
      - weight exercises: a record is a higher estimated max (1RM, Epley), so 60×10 beats 65×5 and more reps on the same weight count too
      - after calibration a big jump still waits for the trainer (or every record, if approval is on) */
-  const best = {}, bestReps = {}, bestLoad = {}, first = {}, records = {}, bests = {}, pending = [], nSess = {};
+  const best = {}, bestReps = {}, bestLoad = {}, first = {}, records = {}, bests = {}, pending = [], nSess = {}, bestsIn = {}, bandIn = {};
   const ref = opts.bw > 0 ? opts.bw : 75;   // body weight used for pull-ups/dips (75 kg if unknown – it's only compared with the same person)
   const pS = {}, pFirst = {}, pBest = {}, pBefore = {}, pIn = {}, pnIn = {}, pFirstIn = {};
   const bTop = {}, bReps = {}, bCount = {};   // "pobicia": per exercise – heaviest effective load so far, best reps on each load, how many times the person beat themselves (in the period)
@@ -1089,7 +1089,8 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
           if (from){ if ((l.date || "") >= from){ pnIn[id] = (pnIn[id] || 0) + 1; if (pFirstIn[id] == null) pFirstIn[id] = cv; pIn[id] = Math.max(pIn[id] || 0, cv); }
             else pBefore[id] = Math.max(pBefore[id] || 0, cv); } } }
       // heaviest working weight for the strength ranking; body-weight exercises count from 0 kg = body weight only
-      if (accepted && t === "kg" && (top > 0 || (top === 0 && bwEx))) bests[e.exId] = Math.max(bests[e.exId] ?? 0, top);
+      if (accepted && t === "kg" && (top > 0 || (top === 0 && bwEx))){ bests[e.exId] = Math.max(bests[e.exId] ?? 0, top); if (here) bestsIn[e.exId] = Math.max(bestsIn[e.exId] ?? 0, top); }
+      if (here && t === "band" && HZ.isBwExercise(ex)){ const ld = HZ.workLoad(e), bi = ld === "none" ? S.config.bands.length : HZ.bandIdx(ld); if (bi >= 0) bandIn[e.exId] = Math.max(bandIn[e.exId] ?? -1, bi); }
     }
     if (here && !l.own && planned && hits / planned >= 0.8) strength += HZ.PTS.plan;
   }
@@ -1098,6 +1099,8 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
   const assist = {};
   for (const k of Object.keys(best).filter(x => x.endsWith("|band"))){ const id = k.split("|")[0]; if (!HZ.isBwExercise(HZ.exById(id))) continue;
     const bs = S.config.bands, i = best[k]; assist[id] = i >= bs.length ? 0 : Math.round(HZ.bandKgMid(bs[i]) * 10) / 10; }
+  const assistIn = {};
+  for (const [id, i] of Object.entries(bandIn)){ const bs = S.config.bands; assistIn[id] = i >= bs.length ? 0 : Math.round(HZ.bandKgMid(bs[i]) * 10) / 10; }
   /* Postęp: each person compared only with themselves – average % gain of the estimated max (weight + reps) in the main lifts.
      All time: from the first session to the best one. Month: best this month vs best before this month (or the first session of the month).
      At most +10% counts per further session with an exercise, so a big jump while still finding the weight can't win the table. */
@@ -1113,7 +1116,7 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
   return {
     workouts:attended.size, streak, longest, prs, repPrs, progress, beats, volume: Math.round(volume),
     points: attended.size * HZ.POINTS.workout + bonus, strength,
-    attendancePct, attendedN:pastAttended, possibleN:possible, records: Object.values(records), bests, assist, pending, calibrating
+    attendancePct, attendedN:pastAttended, possibleN:possible, records: Object.values(records), bests, assist, bestsIn, assistIn, pending, calibrating
   };
 };
 /* entries the trainer rejected don't drive the next suggestion */
@@ -1134,7 +1137,7 @@ HZ.progEx = (ex, prog) => { if (!ex || !prog || prog === "std") return ex; const
 HZ.monthKey = () => HZ.todayISO().slice(0, 7);
 HZ.monthName = k => { const [y, m] = (k || HZ.monthKey()).split("-"); return ["styczeń","luty","marzec","kwiecień","maj","czerwiec","lipiec","sierpień","wrzesień","październik","listopad","grudzień"][Number(m) - 1] + " " + y; };
 /* full ranking row: all-time + this month */
-HZ.RANK_V = 9;
+HZ.RANK_V = 10;
 /* trainer: recalculate (and save) the ranking rows of everyone who agreed, from all their trainings; returns the fresh rows */
 HZ.rebuildRanking = async ({ users, logs, appr }) => {
   const r = await HZ.api.ranking(); const rows = (r && r.data) || [];
@@ -1165,14 +1168,18 @@ HZ.topSets = (logs, appr) => { const best = {};
       else { score = s.reps; label = sec ? `${s.reps} s` : `${s.reps} powt.`; }
       const k = e.exId; if (!best[k] || score > best[k].score) best[k] = { score, label }; } }
   return Object.fromEntries(Object.entries(best).slice(0, 30).map(([k, v]) => [k, v.label.slice(0, 32)])); };
+/* seasons: the table starts from zero each season, but every earlier result is remembered (no new calibration, records compared with the whole history) */
+HZ.SEASONS = [{ n:1, from:"2026-10-02", to:"2026-12-04", podium:["Michał", "Przemek", "Łukasz S."], note:"3. miejsce: Łukasz S. – za start w zawodach na żywo." }];
+HZ.SEASON = { n:2, start:"2026-12-10" };
+HZ.seasonLabel = () => `Sezon ${HZ.SEASON.n}`;
 HZ.rankFull = (logs, appr, bw, birthYear, sex) => {
   // no body weight / sex entered: still ranked, with an estimate (average body weight, mean of both GL formulas), marked with *
   const est = !(bw > 0) || !HZ.GL[sex], bwUse = bw > 0 ? bw : sex === "K" ? 65 : sex === "M" ? 80 : 75;
-  const all = HZ.computeStats(logs, appr, { bw:bwUse }), k = HZ.monthKey(), m = HZ.computeStats(logs, appr, { from:k + "-01", bw:bwUse });
+  const all = HZ.computeStats(logs, appr, { bw:bwUse, from:HZ.SEASON.start, season:true }), k = HZ.monthKey(), m = HZ.computeStats(logs, appr, { from:k + "-01", bw:bwUse });
   const row = HZ.rankRow(all, bw), af = HZ.ageFactor(HZ.ageOf(birthYear));
   const coef = HZ.GL[sex] ? HZ.glCoef(bwUse, sex) : (HZ.glCoef(bwUse, "M") + HZ.glCoef(bwUse, "K")) / 2;
   // points: lifted load (body weight included for pull-ups/dips) × GL(sex, body weight) × age; body weight itself is never stored here
-  const relUse = HZ.relStrength(all.bests, bwUse, all.assist);
+  const relUse = HZ.relStrength(all.bestsIn, bwUse, all.assistIn);
   const sc = {}, mainIds = new Set(S.workouts.flatMap(w => (w.stations || []).filter(st => HZ.secOf(st) === "main").map(st => st.exId))); let sum = 0, n = 0;
   for (const [id, pct] of Object.entries(relUse)){ const eff = pct * bwUse / 100; sc[id] = Math.round(eff * coef * af * 10); if (mainIds.has(id)){ sum += eff; n++; } }
   if (n) sc.main = Math.round(sum * coef * af * 10);
@@ -1193,8 +1200,9 @@ HZ.relStrength = (bests, bw, assist = {}) => { const out = {}; if (!(bw > 0)) re
   for (const [id, a] of Object.entries(assist || {})) if (out[id] == null) out[id] = Math.max(1, Math.round((bw - a) / bw * 100));
   return out; };
 /* what goes to the shared ranking: body weight itself never leaves the profile, only the percentages */
-HZ.rankRow = (st, bw) => { const { records, attendancePct, attendedN, possibleN, bests, assist, pending, repPrs, calibrating, beats, ...row } = st;
-  return { ...row, prs: beats || 0, bests: bests || {}, rel: HZ.relStrength(bests, bw, assist) }; };   // row.prs = "pobicia" (Postęp table); kept under the old field name so the database rules need no change
+HZ.rankRow = (st, bw) => { const { records, attendancePct, attendedN, possibleN, bests, assist, bestsIn, assistIn, pending, repPrs, calibrating, beats, ...row } = st;
+  const b = bestsIn || bests, a = assistIn || assist;
+  return { ...row, prs: beats || 0, bests: b || {}, rel: HZ.relStrength(b, bw, a) }; };   // row.prs = "pobicia" (Postęp table); kept under the old field name so the database rules need no change
 
 const fmtVol = v => v >= 1000 ? (v / 1000).toLocaleString("pl-PL", { maximumFractionDigits:1 }) + " t" : v + " kg";
 const RANK_COLS = [
@@ -1335,7 +1343,7 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
     [...(mainIds.size ? [["main", "Razem"]] : []), ...tabIds.map(id => [id, HZ.exById(id).name])].map(([id, t]) => el("button", { type:"button", "data-ex":id, "aria-pressed":String(relEx === id),
       onclick(){ relEx = id; rerender(); }, text:t }))) : null;
   return [opts.message ? HZ.motivationBox(opts.message) : null, el("div", { class:"card" },
-      strengthView ? null : el("span", { class:"small muted", text: monthMode ? `📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Tabele wszech czasów są w zakładce Tabela.` : "♾️ Ranking ogólny – wszystkie treningi od początku." }),
+      strengthView ? null : el("span", { class:"small muted", text: monthMode ? `📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Tabela całego sezonu jest w zakładce Sezon.` : "♾️ Ranking ogólny – wszystkie treningi od początku." }),
       el("div", { class:"modes big", role:"group", "aria-label":"Rodzaj rankingu" },
         BOARDS.map(b => el("button", { type:"button", "aria-pressed":String(rankSort === b.key || (b.key === "rel" && (rankSort === "kg" || rankSort === "adj"))), onclick(){ rankSort = b.key === "rel" ? "adj" : b.key; rerender(); }, text:b.label }))),
       opts.relPrompt && strengthView ? opts.relPrompt : null,
@@ -1787,6 +1795,21 @@ HZ.liveChampDoc = rows => { const k = HZ.monthKey(), mm = r => r.m && r.m.k === 
   return { id:k, live:true, w:{ points: top(r => mm(r).points || 0, r => `${mm(r).points} pkt`),
     adj: top(r => (r.sc && r.sc.main) || 0, r => `${r.sc.main} pkt siły`),
     progress: top(r => (mm(r).prs || 0) * 1000 + Math.max(0, Math.min(999, mm(r).progress || 0)), r => `${mm(r).prs || 0} ${HZ.plural(mm(r).prs || 0, "pobicie", "pobicia", "pobić")}` + (mm(r).progress > 0 ? ` · +${String(mm(r).progress).replace(".", ",")}%` : "")) } }; };
+/* finished season: podium card (1–2–3 on coloured steps) */
+HZ.seasonCard = (rows = [], o = {}) => { const S1 = HZ.SEASONS[HZ.SEASONS.length - 1]; if (!S1) return null;
+  const f = d => d.split("-").reverse().slice(0, 2).join(".");
+  const find = name => (rows || []).find(r => (r.name || "").trim() === name) || { id:"", name };
+  const order = [1, 0, 2].filter(i => S1.podium[i]);
+  return el("div", { class:"card season-end" },
+    el("span", { class:"eyebrow", text:`🏁 Sezon ${S1.n} zakończony · ${f(S1.from)}–${f(S1.to)}.${S1.to.slice(0, 4)}` }),
+    el("h2", { text:"Zwycięzcy sezonu" }),
+    el("div", { class:"podium season-pod" }, order.map(i => { const r = find(S1.podium[i]);
+      return el("button", { type:"button", class:`pod p${i + 1}`, onclick(){ if (r.id) HZ.profileSheet(r); } },
+        el("span", { class:"pod-av" }, HZ.avatar(r, "av av-lg")), el("b", { class:"pod-name", text:S1.podium[i] }),
+        el("span", { class:"small muted", text:["Karnet open", "Kreatyna", "Podium"][i] })); })),
+    S1.note ? el("p", { class:"small muted", text:S1.note }) : null,
+    el("p", { class:"small", text:`Sezon ${HZ.SEASON.n} trwa od ${f(HZ.SEASON.start)}: tabele liczą się od zera, ale Twoje rekordy zostają – nie ma ponownej kalibracji, a pobicia liczą się względem całej historii.` }));
+};
 HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (rows) HZ.profileRows = rows;
   const board0 = HZ.allTimeBoard(rows, meId, users, { switchable:true, rerender });
   const open = x => ({ role:"button", tabindex:"0", title:"Pokaż profil", onclick(e){ e.stopPropagation(); HZ.profileSheet({ ...(users[x.id] || {}), ...x, name:(users[x.id] || {}).name || x.name }); }, onkeydown(e){ if (e.key === "Enter") HZ.profileSheet({ ...(users[x.id] || {}), ...x }); } });
@@ -1799,7 +1822,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
   const daysLeft = Math.max(0, Math.ceil((nxt - new Date()) / 864e5));
   const hero = el("section", { class:"fame-hero" },
     el("h2", { text:"Tabela" }),
-    el("p", { text:"Zwycięzcy miesięcy i tabele wszech czasów." }),
+    el("p", { text:"Tabela sezonu i zwycięzcy miesięcy." }),
     el("div", { class:"fame-stats" },
       el("span", {}, el("b", { text:String(months.length) }), el("small", { text: HZ.plural(months.length, "miesiąc", "miesiące", "miesięcy") })),
       el("span", {}, el("b", { text:String(leaders.length) }), el("small", { text: HZ.plural(leaders.length, "zwycięzca", "zwycięzców", "zwycięzców") })),
@@ -1808,7 +1831,8 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
   const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
   /* same mini podium as "królują" in the ranking, in blue: the fight for this month's crowns */
   const liveCard = liveDoc ? HZ.monthCrown(rows, meId, null, { cls:"fight", head: Mon => `${Mon} · walcz o talerze` }) : null;
-  if (!months.length) return [board0, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true" }, HZ.plates(undefined, 34)),
+  const sc = HZ.seasonCard(rows || Object.values(users));
+  if (!months.length) return [sc, board0, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true" }, HZ.plates(undefined, 34)),
     el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Tabela uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];
   const kings = HZ.winnersCard({ force:true, users, noClose:true, title: now.id === HZ.prevMonthKey() ? `Zwycięzcy – ${HZ.monthName(now.id).split(" ")[0]}` : `Ostatni zwycięzcy – ${HZ.monthName(now.id)}` });
@@ -1825,7 +1849,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [board0, liveCard, kings, board];
+  return [sc, board0, liveCard, kings, board];
 };
 })();
 
@@ -1888,9 +1912,9 @@ const avOf = (users, x, cls = "av") => HZ.avatar({ ...(users[x.id] || {}), ...x,
 let atSort = "points";   // all-time board metric (Sława): points = regularność, adj = siła, progress = postęp
 HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
   const k = opts.switchable ? atSort : "points";
-  const M = { points:{ t:"Regularność wszech czasów", sub:"Najważniejsza tabela klubu – każdy trening od początku i serie 🔥", val:r => r.points || 0, show:r => String(r.points || 0), meta:r => `${r.workouts || 0} tr. · 🔥 ${r.longest || r.streak || 0}` },
-    adj:{ t:"Siła wszech czasów", sub:"Punkty siły z bojów głównych (masa ciała, płeć i wiek wyrównane)", val:r => (r.sc && r.sc.main) || 0, show:r => `${r.sc.main}${r.sc.est ? "*" : ""}`, meta:r => `${r.workouts || 0} tr.` },
-    progress:{ t:"Postęp wszech czasów", sub:"Ile razy pobiłeś siebie od pierwszego treningu; remis rozstrzyga % wzrostu", val:r => (r.prs || 0) * 1000 + Math.max(0, Math.min(999, r.progress || 0)), show:r => `${r.prs || 0}`, meta:r => r.progress > 0 ? `+${String(r.progress).replace(".", ",")}%` : "" } }[k];
+  const M = { points:{ t:`Regularność · ${HZ.seasonLabel()}`, sub:"Najważniejsza tabela klubu – każdy trening w sezonie i serie 🔥", val:r => r.points || 0, show:r => String(r.points || 0), meta:r => `${r.workouts || 0} tr. · 🔥 ${r.longest || r.streak || 0}` },
+    adj:{ t:`Siła · ${HZ.seasonLabel()}`, sub:"Najlepszy wynik w sezonie z bojów głównych (masa ciała, płeć i wiek wyrównane)", val:r => (r.sc && r.sc.main) || 0, show:r => `${r.sc.main}${r.sc.est ? "*" : ""}`, meta:r => `${r.workouts || 0} tr.` },
+    progress:{ t:`Postęp · ${HZ.seasonLabel()}`, sub:"Ile razy w sezonie pobiłeś swój najlepszy wynik (liczy się cała historia, bez kalibracji); remis rozstrzyga % wzrostu", val:r => (r.prs || 0) * 1000 + Math.max(0, Math.min(999, r.progress || 0)), show:r => `${r.prs || 0}`, meta:r => r.progress > 0 ? `+${String(r.progress).replace(".", ",")}%` : "" } }[k];
   const vis = (rows || []).filter(r => !r.hidden && M.val(r) > 0).sort((a, b) => M.val(b) - M.val(a) || (b.workouts || 0) - (a.workouts || 0));
   if (!vis.length && !opts.switchable) return null; const lim = opts.limit || 10, place = r => 1 + vis.filter(x => M.val(x) > M.val(r)).length;
   const me = meId ? vis.find(r => r.id === meId) : null, list = vis.slice(0, lim);
@@ -1898,7 +1922,7 @@ HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
     el("div", { class:"lb-head" }, el("span", { class:"lb-ic", "aria-hidden":"true", text:"🏆" }),
       el("div", { class:"stack", style:"gap:1px" }, el("b", { class:"lb-title", text:M.t }), el("span", { class:"small", text:M.sub })),
       opts.onMore ? el("button", { type:"button", class:"lb-more", onclick:opts.onMore, text:"Tabela ›" }) : null),
-    opts.switchable ? el("div", { class:"modes big lb-sw", role:"group", "aria-label":"Tabela wszech czasów" }, [["points", "Regularność"], ["adj", "Siła"], ["progress", "Postęp"]].map(([key, label]) =>
+    opts.switchable ? el("div", { class:"modes big lb-sw", role:"group", "aria-label":"Tabela sezonu" }, [["points", "Regularność"], ["adj", "Siła"], ["progress", "Postęp"]].map(([key, label]) =>
       el("button", { type:"button", "aria-pressed":String(k === key), onclick(){ atSort = key; opts.rerender && opts.rerender(); }, text:label }))) : null,
     list.length ? el("div", { class:"lb-list" }, list.map(r => { const p = place(r);
       return el("div", { class:"lb-row tap p" + Math.min(p, 4) + (r.id === meId ? " me" : ""), ...prof(users, r) },

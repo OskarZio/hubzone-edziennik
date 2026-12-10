@@ -1062,3 +1062,9 @@ button.ghost.danger{color:#dc2626}
 button.lift-chip{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--sunk);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .lift-chip b{font-size:.9rem}.lift-chip span{font-family:var(--display);font-size:1.25rem;font-weight:700}
 .lift-chip small{font-size:.78rem;color:var(--muted)}.lift-chip.up small{color:#16a34a}.lift-chip.down small{color:#dc2626}
+/* finished season */
+.season-end{border-color:rgba(234,179,8,.45);background:linear-gradient(180deg,rgba(234,179,8,.10),transparent 60%),var(--surface)}
+.season-end h2{margin:2px 0 8px}
+.season-pod{align-items:flex-end}
+.season-pod .pod{cursor:pointer;font:inherit;color:var(--ink)}
+.season-pod .pod-name{white-space:normal;overflow:visible;text-overflow:clip;font-size:1.05rem;line-height:1.15;text-align:center;word-break:break-word}
