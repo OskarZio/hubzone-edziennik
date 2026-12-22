@@ -240,6 +240,16 @@ HZ.applyTheme = () => {
 HZ.setTheme = patch => { const t = { ...HZ.getTheme(), ...patch }; try { localStorage.setItem("hz-theme", JSON.stringify(t)); } catch(e){} HZ.applyTheme(); };
 try { HZ.applyTheme(); if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", HZ.applyTheme); } catch(e){}
 
+/* ---------- automatic update: when a newer version is published, every open app reloads itself ---------- */
+HZ.APP_V = "202612221150";
+HZ.checkUpdate = async () => { try {
+  const r = await fetch("version.json?t=" + Date.now(), { cache:"no-store" }); if (!r.ok) return;
+  const { v } = await r.json(); if (!v || v === HZ.APP_V) return;
+  const k = "hz-upd-" + v; if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1");   // reload once per new version
+  if (navigator.serviceWorker && navigator.serviceWorker.getRegistration){ const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update().catch(() => {}); }
+  location.reload();
+} catch(e){} };
+if (location.protocol !== "file:"){ setTimeout(HZ.checkUpdate, 1500); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") HZ.checkUpdate(); }); setInterval(HZ.checkUpdate, 10 * 60 * 1000); }
 /* ---------- install as an app (Android: install button, iPhone: Share → Add to Home Screen) ---------- */
 HZ.install = { prompt:null, listeners:[] };
 try { if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {}); } catch(e){}
