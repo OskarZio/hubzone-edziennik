@@ -1017,7 +1017,8 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
   const sorted = [...logs].sort((a,b) => (a.date||"").localeCompare(b.date||"") || (a.saved_at||"").localeCompare(b.saved_at||""));
   const attendedAll = new Set(logs.filter(l => l.workout_id && !l.own).map(l => l.workout_id));
   const attended = new Set(logs.filter(l => l.workout_id && !l.own && inRange(l.date)).map(l => l.workout_id));
-  const today = HZ.todayISO(); const pastAll = HZ.sortedWorkouts().filter(w => w.date <= today); const past = pastAll.filter(w => inRange(w.date));
+  /* a season starts from zero: the streak (and its bonus) only counts classes inside the season */
+  const today = HZ.todayISO(); const pastAll = HZ.sortedWorkouts().filter(w => w.date <= today && (!opts.season || !from || w.date >= from)); const past = pastAll.filter(w => inRange(w.date));
   // general points: attendance + streak bonus (inside the period)
   let bonus = 0, firstIdx = -1, runB = 0;
   // the run counts across months (a December streak can start in November); points go to the period of each class
@@ -1137,7 +1138,7 @@ HZ.progEx = (ex, prog) => { if (!ex || !prog || prog === "std") return ex; const
 HZ.monthKey = () => HZ.todayISO().slice(0, 7);
 HZ.monthName = k => { const [y, m] = (k || HZ.monthKey()).split("-"); return ["styczeń","luty","marzec","kwiecień","maj","czerwiec","lipiec","sierpień","wrzesień","październik","listopad","grudzień"][Number(m) - 1] + " " + y; };
 /* full ranking row: all-time + this month */
-HZ.RANK_V = 12;
+HZ.RANK_V = 13;
 /* trainer: recalculate (and save) the ranking rows of everyone who agreed, from all their trainings; returns the fresh rows */
 HZ.rebuildRanking = async ({ users, logs, appr }) => {
   const r = await HZ.api.ranking(); const rows = (r && r.data) || [];
@@ -1170,7 +1171,7 @@ HZ.topSets = (logs, appr) => { const best = {};
   return Object.fromEntries(Object.entries(best).slice(0, 30).map(([k, v]) => [k, v.label.slice(0, 32)])); };
 /* seasons: the table starts from zero each season, but every earlier result is remembered (no new calibration, records compared with the whole history) */
 HZ.SEASONS = [{ n:1, from:"2026-10-02", to:"2026-12-04", podium:["Michał", "Przemek", "Łukasz S."], note:"3. miejsce: Łukasz S. – za start w zawodach na żywo." }];
-HZ.SEASON = { n:2, start:"2026-12-05" };
+HZ.SEASON = { n:2, start:"2026-12-18" };
 HZ.seasonLabel = () => `Sezon ${HZ.SEASON.n}`;
 HZ.rankFull = (logs, appr, bw, birthYear, sex) => {
   // no body weight / sex entered: still ranked, with an estimate (average body weight, mean of both GL formulas), marked with *
