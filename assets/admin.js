@@ -3,7 +3,7 @@
 "use strict";
 const { el, S, toast } = HZ;
 const app = document.getElementById("app");
-const A = { session:null, profile:null, checked:false, authMode:"login", tab:HZ.LS.get("hz-admin-tab") || "workouts",
+const A = { session:null, profile:null, checked:false, authMode:"login", tab:(t => t === "fame" ? "ranking" : t)(HZ.LS.get("hz-admin-tab")) || "workouts",
   clients:[], stats:{}, editW:null, editC:null, confirmDel:null, res:{ wid:null, rows:null, loading:false }, clientId:null, clientLogs:null, joinCode:undefined, error:null };
 
 function render(){ HZ.swap(app, view(), A.session ? A.tab + (A.showQr ? "-qr" : "") : "pre"); }
@@ -23,7 +23,7 @@ async function loadAll(){
     Promise.all((A.admins || []).map(x => HZ.api.deleteRanking(x.id))).catch(() => {});   // trainers never appear in the ranking
     if (S.config.rankingEnabled !== false) HZ.loadChampions().then(() => refreshRanking()).then(async () => {
       const saved = await HZ.freezeChampions({ users:[...(A.admins || []), ...A.clients], logs:A.allLogs || [], appr:A.appr || {}, hidden:new Set((A.rankRows || []).filter(r => r.hidden).map(r => r.id)) }).catch(() => 0);
-      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – talerze są już widoczne"); else if (HZ.champErr) toast("Nie udało się zapisać zwycięzców miesiąca – zaktualizuj reguły bazy (Ustawienia → Zaawansowane → Reguły bazy)"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
+      if (saved) toast("🏆 Zapisano zwycięzców poprzedniego miesiąca – talerze są już widoczne"); else if (HZ.champErr) toast("Nie udało się zapisać zwycięzców miesiąca – zaktualizuj reguły bazy (Opcje → Kopia zapasowa i baza)"); render(); }).catch(() => {});   // keep everybody's ranking row fresh as soon as the trainer logs in
     A.error = null;
   } catch(e){ console.error(e); A.error = "Nie udało się wczytać danych. Sprawdź połączenie i odśwież stronę."; A.checked = true; }
   render();
@@ -58,13 +58,13 @@ function view(){
     el("p", { class:"muted", text:`Konto ${A.session.user.email} nie ma roli trenera. Zaloguj się kontem trenera albo nadaj tę rolę w Firebase (instrukcja w README).` }),
     el("div", { class:"row" }, el("button", { onclick(){ HZ.api.signOut(); }, text:"Wyloguj się" }), el("a", { href:"./", class:"small", text:"Przejdź do panelu klienta" })))];
   const warn = !A.joinCode ? el("div", { class:"notice" }, "Kod klubu nie jest ustawiony, więc konto może założyć każdy, kto zna link. ",
-    el("button", { class:"link", onclick(){ A.tab = "settings"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
+    el("button", { class:"link", onclick(){ A.tab = "settings"; A.setPage = "club"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
   if (A.showQr) return [qrScreen()];
-  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking miesięczny","Ranking"],["fame","Tabela sezonu","Sezon"],["settings","Ćwiczenia i ustawienia","Opcje"]], A.tab, k => { A.tab = k; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
+  return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["settings","Opcje"]], A.tab, k => { if (k === A.tab || k === "settings"){ A.setPage = null; A.exPage = null; } if (k === "clients") A.clientId = null; A.tab = k; A.entry = null; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
 }
 function header(){
-  return el("header", { class:"top" }, HZ.brand("e-Dziennik · panel trenera"),
-    A.session && A.profile && A.profile.is_admin ? el("div", { class:"row" }, el("button", { class:"primary", onclick(){ A.showQr = true; render(); }, text:"Kod QR" }), el("a", { href:"./", class:"small", text:"Widok klienta" }), el("button", { class:"ghost", onclick(){ HZ.api.signOut(); }, text:"Wyloguj" })) : null);
+  return el("header", { class:"top" }, HZ.brand("Panel trenera"),
+    A.session && A.profile && A.profile.is_admin ? el("div", { class:"row" }, el("button", { class:"primary", onclick(){ A.showQr = true; render(); }, text:"Kod QR" })) : null);
 }
 function body(){
   if (A.entry) return entryView();
@@ -72,7 +72,6 @@ function body(){
   if (A.tab === "settings") return settingsView();
   if (A.tab === "results") return resultsView();
   if (A.tab === "clients") return clientsView();
-  if (A.tab === "fame") return HZ.hallPage(Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u])), null, A.rankRows, render);
   if (A.tab === "ranking"){
     if (!A.rankRows){ refreshRanking().then(() => render());
       return [HZ.skeleton(2)]; }
@@ -88,22 +87,21 @@ function body(){
       return why.length ? { c, why } : null; }).filter(Boolean);
     const um = Object.fromEntries([...A.clients, ...(A.rankRows || [])].map(u => [u.id, u]));
     const wc = HZ.winnersCard({ force:true, users:um });
-    const sim = overallSim(A.rankRows);
-    return [...HZ.rankingView(A.rankRows, null, render, { showHidden:true, afterPodium:HZ.allTimeBoard(A.rankRows, null, um, { limit:3, compact:true, onMore(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }) }),
-      sim,
-      wc ? el("div", { class:"stack", style:"gap:6px" }, el("span", { class:"small muted", text:"Karta zwycięzców – klienci zobaczą ją u góry aplikacji w dniu pierwszego treningu miesiąca:" }), wc) : null,
-      el("button", { class:"fame-link", onclick(){ A.tab = "fame"; HZ.LS.set("hz-admin-tab", "fame"); render(); window.scrollTo(0, 0); } }, el("span", { text:"🏛️" }), el("span", { text:"Tabela – zwycięzcy miesięcy" }), el("span", { text:"›" })),
-      gaps.length ? el("div", { class:"card" }, el("h3", { text:`Wynik siły tylko szacunkowy (${gaps.length})` }),
-        el("p", { class:"small muted", text:"Tym osobom brakuje płci lub masy ciała, więc ich punkty siły liczą się średnim przelicznikiem (oznaczone *). Najwięcej tracą na tym kobiety i lżejsze osoby. Uzupełnij dane w karcie klienta albo poproś, żeby wpisali je sami (Konto)." }),
+    const trainer = () => [
+      gaps.length ? HZ.fold("rk-gaps", `Brakuje płci lub masy ciała (${gaps.length})`, "ich punkty siły są tylko szacunkowe", () => [
+        el("p", { class:"small muted", text:"Liczymy im średni przelicznik (oznaczone *). Najwięcej tracą na tym kobiety i lżejsze osoby. Uzupełnij dane w karcie klienta albo poproś, żeby wpisali je sami (Konto)." }),
         el("div", { class:"list" }, gaps.map(({ c, why }) => el("div", { class:"row between", style:"flex-wrap:nowrap;gap:8px" },
           el("span", {}, el("b", { text:c.name || "Klient" }), el("span", { class:"small muted", text:" – brak: " + why.join(", ") })),
-          el("button", { class:"ghost small", style:"flex:none", onclick(){ A.tab = "clients"; HZ.LS.set("hz-admin-tab", "clients"); openClient(c.id); }, text:"Uzupełnij →" }))))) : null,
-      missing.length ? el("div", { class:"card" }, el("h3", { text:`Nie ma w rankingu (${missing.length})` }),
+          el("button", { class:"ghost small", style:"flex:none", onclick(){ A.tab = "clients"; HZ.LS.set("hz-admin-tab", "clients"); openClient(c.id); }, text:"Uzupełnij →" }))))], render) : null,
+      missing.length ? HZ.fold("rk-miss", `Nie ma w rankingu (${missing.length})`, "brak zgody albo treningu", () => [
         el("p", { class:"small muted", text:"Ranking pokazuje tylko osoby, które się na to zgodziły (RODO). Klient z kontem włącza to sam; za klienta bez konta zaznaczasz zgodę Ty." }),
         el("div", { class:"list" }, missing.map(({ c, why }) => el("div", { class:"row between", style:"flex-wrap:nowrap" },
-          el("button", { class:"link", onclick(){ openClient(c.id); }, text:c.name || c.email || "Klient" }), el("span", { class:"small muted", style:"text-align:right", text:why }))))) : null,
+          el("button", { class:"link", onclick(){ openClient(c.id); }, text:c.name || c.email || "Klient" }), el("span", { class:"small muted", style:"text-align:right", text:why }))))], render) : null,
+      wc ? HZ.fold("rk-win", "Podgląd karty zwycięzców", "klienci zobaczą ją na pierwszym treningu miesiąca", () => [wc], render) : null,
+      overallSim(A.rankRows),
       el("div", { class:"row" }, el("button", { onclick(){ A.rankRows = null; render(); }, text:"Odśwież" }),
-        el("span", { class:"small muted", text: S.config.rankingEnabled ? "Klienci widzą ranking. Osoby ukryte widzisz tylko Ty." : "Ranking jest wyłączony dla klientów (Ćwiczenia i ustawienia)." }))];
+        el("span", { class:"small muted", text: S.config.rankingEnabled ? "Klienci widzą ranking. Osoby ukryte widzisz tylko Ty." : "Ranking jest wyłączony dla klientów (Opcje → Funkcje)." }))];
+    return HZ.rankPage({ rows:A.rankRows, users:um, meId:null, rerender:render, trainer, view:{ showHidden:true } });
   }
   return workoutsView();
 }
@@ -113,13 +111,13 @@ function setupEmpty(){
   return el("div", { class:"empty" }, el("h3", { text:"Zacznij od listy ćwiczeń i gum" }),
     el("p", { class:"small", text:"Dodaj ćwiczenia ze stacji i kolory gum w kolejności od najmocniejszej. Możesz też wczytać przykładowy zestaw i go poprawić." }),
     el("div", { class:"row", style:"justify-content:center" },
-      el("button", { class:"primary", onclick(){ A.tab = "settings"; render(); }, text:"Dodaj ćwiczenia" }),
+      el("button", { class:"primary", onclick(){ A.tab = "settings"; A.exPage = "list"; render(); }, text:"Dodaj ćwiczenia" }),
       el("button", { async onclick(ev){ ev.currentTarget.disabled = true;
         const bands = [["Czarna","#222222"],["Fioletowa","#7048E8"],["Zielona","#2F9E44"],["Czerwona","#E03131"],["Żółta","#FAB005"]].map(([name,color]) => ({ id:HZ.uuid(), name, color }));
         const exercises = [["Przysiad ze sztangą","kg",1.25,2.5,20],["Wyciskanie hantli","kg",1,2,null],["Martwy ciąg rumuński","kg",1.25,2.5,20],["Podciąganie","band",1.25,2.5,null],["Pompki","kg",1.25,2.5,null]].map(([name,type,incMin,incMax,warmStart]) => ({ id:HZ.uuid(), name, type, incMin, incMax, warmStart }));
         const { error } = await HZ.api.saveLibrary({ exercises, bands });
         if (error){ toast(HZ.dbError(error)); render(); return; }
-        await HZ.loadConfig(); toast("Wczytano przykład. Popraw go w zakładce Ćwiczenia i ustawienia."); render(); }, text:"Wczytaj przykład" })));
+        await HZ.loadConfig(); toast("Wczytano przykład. Popraw go w zakładce Opcje."); render(); }, text:"Wczytaj przykład" })));
 }
 
 /* ---------- settings: exercises, bands, join code ---------- */
@@ -158,12 +156,11 @@ function overallSim(rows){
   const line = (t, fmt) => el("ol", { class:"sim-top" }, t.map(({ x, v }) => el("li", {},
     el("b", { text:x.r.name || "Uczestnik" }), el("span", { class:"small muted", text:` ${fmt(v)} · reg. ${x.reg} (${pR.get(x)}.) · siła ${x.sil}${x.r.sc && x.r.sc.est ? "*" : ""} (${pS.get(x)}.) · postęp ${x.post} (${pP.get(x)}.)${ok(x) ? "" : " · frekw. < 75%"}` }))));
   const hasFreq = list.some(x => !ok(x));
-  return el("details", { class:"card sim" },
-    el("summary", {}, el("b", { text:"🧪 Symulacja: ranking ogólny (widzi tylko trener)" })),
+  return HZ.fold("rk-sim", "Symulacja rankingu ogólnego", "3 sposoby liczenia jednej wspólnej tabeli", () => [
     el("p", { class:"small muted", text:`${HZ.monthName(k)} · ${N} ${HZ.plural(N, "osoba", "osoby", "osób")} z treningiem w tym miesiącu. Siła = punkty siły z bojów głównych (najlepszy wynik), regularność i postęp – z tego miesiąca. W nawiasach miejsce w danej kategorii.` }),
     methods.map(([t, d, fn, fmt]) => el("div", { class:"stack", style:"gap:4px;margin-top:10px" },
       el("h3", { text:t }), el("span", { class:"small muted", text:d }), line(top(fn), fmt),
-      hasFreq ? el("details", {}, el("summary", { class:"small", text:"Z progiem frekwencji ≥ 75%" }), line(top(fn, true), fmt)) : null)));
+      hasFreq ? el("details", {}, el("summary", { class:"small", text:"Z progiem frekwencji ≥ 75%" }), line(top(fn, true), fmt)) : null))], render);
 }
 function settingsView(){
   if (!A.editC) A.editC = HZ.clone(S.config);
@@ -215,10 +212,7 @@ function settingsView(){
   const q = (A.exQ || "").trim().toLowerCase();
   const shown = c.exercises.map((e, i) => [e, i]).filter(([e]) => (A.exCat == null || (e.cat || "").trim() === A.exCat) && (!q || (e.name || "").toLowerCase().includes(q)));
   const groups = [...new Set(shown.map(([e]) => (e.cat || "").trim()))].sort((a, b) => !a ? 1 : !b ? -1 : a.localeCompare(b, "pl"));
-  const exCard = A.exPage == null ? el("button", { type:"button", class:"card ex-open", onclick(){ A.exPage = "list"; render(); window.scrollTo(0, 0); } },
-      el("span", { class:"ex-open-ic", "aria-hidden":"true", text:"🏋️" }),
-      el("span", { class:"stack", style:"gap:2px;text-align:left" }, el("b", { text:"Ćwiczenia" }), el("span", { class:"small muted", text:`${c.exercises.length} ${HZ.plural(c.exercises.length, "ćwiczenie", "ćwiczenia", "ćwiczeń")}` + (exCats(c.exercises).length ? ` · ${exCats(c.exercises).length} ${HZ.plural(exCats(c.exercises).length, "kategoria", "kategorie", "kategorii")}` : "") + " – lista, szczegóły, W1, gryf, skoki" })),
-      el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" }))
+  const exCard = A.exPage == null ? null
     : exIdx >= 0 ? el("div", { class:"card" },
       el("div", { class:"row between", style:"flex-wrap:nowrap" },
         el("button", { class:"ghost", onclick(){ A.exPage = "list"; render(); window.scrollTo(0, 0); }, text:"‹ Lista ćwiczeń" }),
@@ -231,7 +225,7 @@ function settingsView(){
       exEditor(c.exercises[exIdx], exIdx))
     : el("div", { class:"card" },
       el("div", { class:"row between", style:"flex-wrap:nowrap" },
-        el("button", { class:"ghost", onclick(){ A.exPage = null; A.exQ = ""; render(); window.scrollTo(0, 0); }, text:"‹ Ustawienia" }),
+        el("button", { class:"ghost", onclick(){ A.exPage = null; A.exQ = ""; render(); window.scrollTo(0, 0); }, text:"‹ Opcje" }),
         el("button", { class:"primary", onclick(){ const e = { id:HZ.uuid(), name:"", type:"kg", incMin:1.25, incMax:2.5, cat:A.exCat || "" }; c.exercises.push(e); A.exPage = e.id; render(); window.scrollTo(0, 0); }, text:"+ Dodaj" })),
       el("h2", { text:`Ćwiczenia (${c.exercises.length})` }),
       el("p", { class:"small muted", text:"Kliknij ćwiczenie, żeby zobaczyć i zmienić szczegóły: sposób (ciężar/guma), skoki, gryf, serię W1. 🟢 małe skoki, 🔴 duże skoki." }),
@@ -255,7 +249,7 @@ function settingsView(){
       el("button", { onclick(){ c.bands.push({ id:HZ.uuid(), name:"", color:"#888888", kg:null }); render(); }, text:"+ Dodaj gumę" }),
       c.bands.some(b => b.kg) ? el("button", { class:"ghost", onclick(){ c.bands.sort((a,b) => HZ.bandKgMid(b) - HZ.bandKgMid(a)); render(); }, text:"Ułóż według kg pomocy" }) : null));
   const save = el("div", { class:"row" },
-    el("button", { class:"primary", async onclick(ev){ ev.currentTarget.disabled = true; const ok = await saveLibrary(c); if (ok){ A.editC = null; toast("Zapisano ćwiczenia i gumy"); } render(); }, text:"Zapisz ćwiczenia i gumy" }),
+    el("button", { class:"primary", async onclick(ev){ ev.currentTarget.disabled = true; const ok = await saveLibrary(c); if (ok){ A.editC = null; toast("Zapisano ćwiczenia i gumy"); } render(); }, text:"Zapisz zmiany" }),
     el("button", { onclick(){ A.editC = null; render(); }, text:"Cofnij zmiany" }));
   const codeIn = el("input", { id:"join-code", maxlength:"40", value:A.joinCode || "", placeholder:"np. HUBZONE2026", style:"text-transform:uppercase" });
   const codeCard = el("div", { class:"card" }, el("h2", { text:"Kod klubu" }),
@@ -294,10 +288,25 @@ function settingsView(){
     el("p", { class:"small muted", text:"Każdy klient widzi ją raz przy pierwszym wejściu: 1) klauzula RODO i wybór widoczności w rankingu, 2) jak wpisywać trening, 3) postępy, ranking i konto. Klient może ją otworzyć ponownie w Konto." }),
     el("a", { class:"btn primary", style:"align-self:flex-start", href:"./?podglad=instrukcja", text:"👁 Podgląd instrukcji" }));
   if (A.exPage != null) return [exCard, save];
-  return [ideasCard(), announceCard(), exCard, bandCard, save, featCard(), rankCard,
-    el("details", { class:"card adv", open: A.advOpen ? true : null, ontoggle(e){ A.advOpen = e.target.open; } },
-      el("summary", {}, el("b", { text:"Zaawansowane i rzadko używane" }), el("span", { class:"small muted", text:" – kod klubu, goście, kopia zapasowa, wygląd" })),
-      el("div", { class:"stack", style:"gap:14px;margin-top:12px" }, rulesCard(), backupCard(), codeCard, guestCard, ownCard, guideCard, HZ.progressLegend(), HZ.themeCard(render), HZ.installCard(render, { title:"Panel trenera jako aplikacja" })))];
+  /* options: a short menu, every item opens its own page */
+  const ideasEl = ideasCard(), nIdeas = (A.ideas || []).length, go = (k, ex) => () => { A.setPage = k; A.exPage = ex || null; render(); window.scrollTo(0, 0); };
+  const pages = {
+    bands: () => [bandCard, save], announce: () => [announceCard()], feats: () => [featCard(), rankCard, ownCard], ideas: () => [ideasEl],
+    club: () => [codeCard, guestCard, guideCard], app: () => [HZ.themeCard(render), HZ.installCard(render, { title:"Panel trenera jako aplikacja" }), HZ.progressLegend(true)], data: () => [backupCard(), rulesCard()] };
+  if (A.setPage && pages[A.setPage]) return [el("button", { class:"ghost back-btn", onclick:go(null), text:"‹ Opcje" }), ...pages[A.setPage]()];
+  const item = (ic, title, sub, on, badge) => el("button", { type:"button", class:"ex-item", onclick:on }, el("span", { class:"menu-ic", "aria-hidden":"true", text:ic }),
+    el("span", { class:"ex-item-main" }, el("b", { text:title }), el("span", { class:"small muted", text:sub })), badge ? el("span", { class:"tab-badge", text:String(badge) }) : null, el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" }));
+  const group = (t, ...items) => el("div", { class:"ex-group menu-group" }, el("span", { class:"eyebrow ex-group-h", text:t }), el("div", { class:"ex-list" }, items));
+  const cn = c.exercises.length, bn = c.bands.length, sch = S.config.schedule;
+  return [group("Trening", item("🏋️", "Ćwiczenia", `${cn} ${HZ.plural(cn, "ćwiczenie", "ćwiczenia", "ćwiczeń")} · skoki, gryf, rozgrzewka`, go(null, "list")),
+      item("🎗️", "Gumy", `${bn} ${HZ.plural(bn, "guma", "gumy", "gum")} · kolejność i pomoc w kg`, go("bands"))),
+    group("Klienci", item("📢", "Ogłoszenie i termin zajęć", (S.config.announce && S.config.announce.text ? "ogłoszenie jest widoczne" : "brak ogłoszenia") + (sch ? ` · ${HZ.DAY_NAMES[Number(sch.day)]} ${sch.time}` : ""), go("announce")),
+      item("🎛️", "Funkcje", "co widzi klient: RIR, cele, ranking, zapisy…", go("feats")),
+      item("🔑", "Kod klubu i goście", A.joinCode ? `kod: ${A.joinCode}` : "kod nie jest ustawiony", go("club")),
+      item("💡", "Pomysły od klientów", nIdeas ? `${nIdeas} do przeczytania` : "na razie brak", go("ideas"), nIdeas)),
+    group("Aplikacja", item("👁", "Widok klienta", "zobacz aplikację tak jak klient", () => { location.href = "./"; }), item("🌗", "Wygląd i instalacja", "jasny lub ciemny, ikona na ekranie głównym", go("app")),
+      item("💾", "Kopia zapasowa i baza", "pobierz dane, zaktualizuj reguły", go("data"))),
+    el("button", { class:"ghost", style:"align-self:flex-start", onclick(){ HZ.api.signOut(); }, text:"Wyloguj się" })];
 }
 /* exercise categories (e.g. Weightlifting, Handstand): sorted lists, every exercise still available everywhere */
 const exCats = list => [...new Set(list.map(e => (e.cat || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pl"));
@@ -331,7 +340,7 @@ function workoutsView(){
   const allWs = HZ.sortedWorkouts().reverse();
   const ws = HZ.groupsOn() && A.group ? allWs.filter(w => (w.group || "") === A.group) : allWs;
   const nextFri = (() => { const d = new Date(); d.setDate(d.getDate() + (5 - d.getDay() + 7) % 7); return d.toLocaleDateString("sv-SE"); })();
-  const out = [A.rankRows && S.config.rankingEnabled !== false ? HZ.monthCrown(A.rankRows, null, key => { A.tab = "ranking"; HZ.rankMonth(key); HZ.LS.set("hz-admin-tab", "ranking"); render(); window.scrollTo(0, 0); }) : null,
+  const out = [
     el("div", { class:"row between" }, el("h2", { text:"Treningi" }), el("button", { class:"primary", onclick(){
     const last = HZ.sortedWorkouts().slice(-1)[0];
     A.editW = { id:null, date:nextFri, title:"", note:"", stations: last ? HZ.clone(last.stations || []).map(s => ({ ...s, id:HZ.uuid() })) : [newStation("main"), newStation("acc")] };
@@ -340,20 +349,29 @@ function workoutsView(){
   if (HZ.groupsOn()) out.push(el("div", { class:"modes", role:"group", "aria-label":"Grupa" },
     [["", "Wszystkie"], ...S.config.groups.map(g => [g.id, g.name])].map(([id, name]) => el("button", { type:"button", "aria-pressed":String((A.group || "") === id), onclick(){ A.group = id; render(); }, text:name }))));
   if (!ws.length) out.push(el("div", { class:"empty", text:"Brak treningów. Dodaj pierwszy piątek, a klienci zobaczą stacje u siebie." }));
-  ws.forEach(w => out.push(el("div", { class:"card" },
-    el("div", { class:"row between" },
-      el("div", { class:"stack", style:"gap:2px" }, el("span", { class:"eyebrow", text:(HZ.groupsOn() && HZ.groupName(w.group) ? HZ.groupName(w.group) + " · " : "") + `#${HZ.workoutNo(w.id)} · ${HZ.fmtDate(w.date, true)}` + (w.open ? " · trwa" : "") + (HZ.feat("signups") && w.limit ? ` · zapisanych ${((A.signups || {})[w.id] || { uids:[] }).uids.length}/${w.limit}` : "") }), el("h3", { text:w.title || "Trening stacyjny" })),
-      el("div", { class:"row" }, S.config.features.requireStart ? openBtn(w) : null, el("button", { onclick(){ A.editW = HZ.clone(w); render(); }, text:"Edytuj" }),
+  const today = HZ.todayISO(), next = [...ws].reverse().find(w => w.date >= today), rest = ws.filter(w => w !== next);
+  const names = w => HZ.orderStations(w.stations || []).filter(x => HZ.secOf(x) === "main").map(x => (HZ.exById(x.exId) || {}).name).filter(Boolean);
+  const meta = w => [`#${HZ.workoutNo(w.id)}`, HZ.groupsOn() && HZ.groupName(w.group) || null, w.open ? "trwa" : null, HZ.feat("signups") && w.limit ? `zapisanych ${((A.signups || {})[w.id] || { uids:[] }).uids.length}/${w.limit}` : null].filter(Boolean).join(" · ");
+  const toResults = w => { A.tab = "results"; A.res = { wid:w.id, rows:null, loading:false }; HZ.LS.set("hz-admin-tab", "results"); render(); window.scrollTo(0, 0); };
+  const details = (w, main) => { const order = HZ.orderStations(w.stations || []), lbs = HZ.stationLabels(order);
+    return [el("ul", { class:"plan-list" }, order.map(x => { const ex = HZ.exById(x.exId);
+        return el("li", { class: HZ.secOf(x) === "main" ? "main" : null }, el("span", { class:"small muted", text:lbs[x.id] }), el("span", { class:"pl-n", text: ex ? ex.name : "?" }), el("b", { class:"num", text:`${x.sets}×${HZ.repsTxt(x)}` })); })),
+      el("div", { class:"row" }, S.config.features.requireStart ? openBtn(w) : null,
+        el("button", { class: main && !S.config.features.requireStart ? "primary" : "", onclick(){ toResults(w); }, text:"Wyniki" }),
+        el("button", { onclick(){ A.editW = HZ.clone(w); render(); window.scrollTo(0, 0); }, text:"Edytuj" }),
         el("button", { class:"ghost", onclick(){ const c = HZ.clone(w); delete c.open; delete c.openedAt; delete c.closedAt;
           A.editW = { ...c, id:null, date:nextFri, stations:(c.stations || []).map(s2 => ({ ...s2, id:HZ.uuid() })) }; render(); window.scrollTo(0, 0); toast("Kopia treningu – ustaw datę i zapisz"); }, text:"Kopiuj" }),
-        el("button", { onclick(){ A.tab = "results"; A.res = { wid:w.id, rows:null, loading:false }; HZ.LS.set("hz-admin-tab", "results"); render(); }, text:"Wyniki" }))),
-    el("div", { class:"chips" }, HZ.orderStations(w.stations || []).map(s => { const ex = HZ.exById(s.exId); const lb = HZ.stationLabels(HZ.orderStations(w.stations || []))[s.id]; return el("span", { class:"chip" + (HZ.secOf(s) === "main" ? " main" : "") + (ex && HZ.kindOf(ex) ? " k-" + HZ.kindOf(ex) : ""), text:`${lb}. ${ex ? ex.name : "?"} ${s.warmup ? s.warmup + "W + " : ""}${s.sets}×${s.reps}` }); })),
-    A.confirmDel === w.id
-      ? el("div", { class:"row" }, el("span", { class:"small", text:"Usunąć trening? Wpisy klientów zostaną w ich historii." }),
+        A.confirmDel === w.id ? null : el("button", { class:"ghost danger", onclick(){ A.confirmDel = w.id; render(); }, text:"Usuń" })),
+      A.confirmDel === w.id ? el("div", { class:"row" }, el("span", { class:"small", text:"Usunąć trening? Wpisy klientów zostaną w ich historii." }),
           el("button", { class:"danger", async onclick(){ const { error } = await HZ.api.deleteWorkout(w.id); if (error){ toast(HZ.dbError(error)); return; }
             S.workouts = S.workouts.filter(x => x.id !== w.id); A.confirmDel = null; toast("Usunięto"); render(); }, text:"Usuń" }),
-          el("button", { onclick(){ A.confirmDel = null; render(); }, text:"Anuluj" }))
-      : el("button", { class:"ghost", style:"align-self:flex-start", onclick(){ A.confirmDel = w.id; render(); }, text:"Usuń trening" }))));
+          el("button", { onclick(){ A.confirmDel = null; render(); }, text:"Anuluj" })) : null]; };
+  if (next) out.push(el("div", { class:"card next-w" }, el("div", { class:"stack", style:"gap:2px" }, el("span", { class:"eyebrow", text:(next.date === today ? "Dziś · " : "Najbliższy · ") + meta(next) }),
+    el("h2", { text:next.title || HZ.fmtDate(next.date, true) }), next.title ? el("span", { class:"small muted", text:HZ.fmtDate(next.date, true) }) : null, next.note ? el("p", { class:"small muted", text:next.note }) : null), ...details(next, true)));
+  const lim = A.allW ? rest.length : 6;
+  if (rest.length) out.push(el("h3", { class:"list-h", text: next ? "Pozostałe treningi" : "Wcześniejsze treningi" }), el("div", { class:"fold-list" }, rest.slice(0, lim).map(w =>
+    HZ.fold("w-" + w.id, HZ.fmtDate(w.date, true) + (w.title ? " · " + w.title : ""), [meta(w), ...names(w)].join(" · "), () => details(w), render))));
+  if (rest.length > lim) out.push(el("button", { class:"ghost", onclick(){ A.allW = true; render(); }, text:`Pokaż starsze (${rest.length - lim})` }));
   return out;
 }
 const newStation = (section = "acc") => ({ id:HZ.uuid(), section, exId:(S.config.exercises[0] || {}).id, warmup: section === "main" ? 2 : 0, sets:3, reps: section === "main" ? 5 : 10, work:"", rest:"", note:"" });
@@ -450,10 +468,9 @@ function alertsList(){
 }
 function alertsCard(){
   const out = alertsList(); if (!out.length) return null;
-  return el("details", { class:"card", open: A.alertsOpen ? true : null, ontoggle(e){ A.alertsOpen = e.target.open; } },
-    el("summary", {}, el("b", { text:`Wymaga uwagi (${out.length})` })),
+  return HZ.fold("alerts", "Wymaga uwagi", "kogo dawno nie było, ból, brak postępu", () => [
     el("div", {}, out.slice(0, 15).map(([ic, c, t]) => el("div", { class:"alert" }, el("span", { "aria-hidden":"true", text:ic }),
-      el("span", { style:"flex:1" }, el("b", { text:c.name }), " – " + t), el("button", { class:"ghost small", onclick(){ A.tab = "clients"; HZ.LS.set("hz-admin-tab", "clients"); openClient(c.id); }, text:"Karta →" })))));
+      el("span", { style:"flex:1" }, el("b", { text:c.name }), " – " + t), el("button", { class:"ghost small", onclick(){ A.tab = "clients"; HZ.LS.set("hz-admin-tab", "clients"); openClient(c.id); }, text:"Karta ›" }))))], render, { badge:out.length });
 }
 /* ---------- announcement + class schedule (calendar reminders for clients) ---------- */
 function announceCard(){
@@ -541,68 +558,59 @@ function resultsView(){
   const rows = rows0 ? [...rows0.filter(r => !isAbs(r)), ...rows0.filter(isAbs)] : null; const done = rows ? rows.filter(r => r.log) : [];
   const expected = A.clients.filter(c => !(absent.has(c.id) && !(rows0 || []).some(r => r.client.id === c.id && r.log))).length;
   const avg = (() => { const f = done.map(r => r.log.fatigue).filter(v => v != null); return f.length ? (f.reduce((a,b) => a+b, 0) / f.length).toLocaleString("pl-PL", { maximumFractionDigits:1 }) : "–"; })();
-  const out = [el("div", { class:"card" },
-    el("div", { class:"row between" }, el("h2", { text:"Wyniki grupy" }), el("div", { style:"flex:1 1 200px;max-width:280px" }, pick)),
+  const w = ws.find(x => x.id === wid), isToday = w.date === HZ.todayISO(), su = A.signups && A.signups[wid];
+  clearTimeout(liveTimer); if (rows && isToday) liveTimer = setTimeout(() => { if (A.tab === "results" && A.res.wid === wid && !A.entry && document.visibilityState === "visible") loadResults(wid, true); }, 20000);
+  const known = c => A.clients.some(x => x.id === c.id), draftOf = r => { const d = A.res.drafts && A.res.drafts.get(r.client.id); return d && (!r.log || (d.saved_at || "") > (r.log.saved_at || "")) ? d : null; };
+  const setAbs = async (ids, on) => { const next = new Set(absent); ids.forEach(id => on ? next.add(id) : next.delete(id));
+    const { error } = await HZ.api.setAbsent(wid, [...next]); if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; } A.res.absent = next; render(); };
+  const typing = rows ? rows.filter(r => !r.log && draftOf(r)).length : 0;
+  const out = [approvalCard(), el("div", { class:"card" },
+    el("div", { class:"stack", style:"gap:8px" }, el("h2", { text: isToday ? "Zajęcia na żywo" : "Wyniki treningu" }), pick),
     rows ? el("div", { class:"grid3" },
-      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Wpisało się" }), el("span", { class:"v", text:`${done.length}/${expected}` }), absent.size ? el("span", { class:"small muted", text:`nieobecni: ${A.clients.filter(c => absent.has(c.id)).length}` }) : null),
-      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Śr. zmęczenie" }), el("span", { class:"v", text:avg })),
-      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Stacje" }), el("span", { class:"v", text:((ws.find(w => w.id === wid) || {}).stations || []).length })))
+      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Wysłało" }), el("span", { class:"v", text:`${done.length}/${expected}` })),
+      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Wpisuje" }), el("span", { class:"v", text:String(typing) })),
+      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Zmęczenie" }), el("span", { class:"v", text:avg })))
       : HZ.skeleton(2),
-    el("div", { class:"row" }, S.config.features.requireStart ? openBtn(ws.find(w => w.id === wid)) : null, el("button", { onclick(){ loadResults(wid); }, text:"Odśwież" }), done.length ? el("button", { onclick(){ exportCsv(wid, done); }, text:"Pobierz CSV" }) : null))];
-  const q = approvalCard(); if (q) out.unshift(q);
-  if (rows) out.splice(q ? 2 : 1, 0, liveCard(ws.find(w => w.id === wid), rows0, absent));
+    S.config.features.requireStart ? openBtn(w) : null)];
   if (rows && !A.clients.length) out.push(el("div", { class:"empty", text:"Nikt jeszcze nie założył konta. Wyślij klientom link do strony głównej i kod klubu." }));
-  const toggleAbsent = async (client, on) => { const next = new Set(absent); if (on) next.add(client.id); else next.delete(client.id);
-    const { error } = await HZ.api.setAbsent(wid, [...next]); if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; }
-    A.res.absent = next; toast(on ? `${client.name}: nieobecny/-a` : `${client.name}: obecny/-a`); render(); };
-  if (rows) rows.forEach(({ client, log }) => { if (isAbs({ client, log })){ out.push(el("div", { class:"card absent" }, el("div", { class:"row between", style:"flex-wrap:nowrap" },
-      el("span", {}, el("b", { text:client.name || "Klient" }), el("span", { class:"chip", style:"margin-left:6px", text:"nieobecny/-a" })),
-      el("button", { class:"ghost", onclick(){ toggleAbsent(client, false); }, text:"Cofnij" })))); return; }
-    const draft = A.res.drafts && A.res.drafts.get(client.id); const newer = draft && (!log || (draft.saved_at || "") > (log.saved_at || "")) ? draft : null;
-    out.push(el("div", { class:"card" },
-    el("div", { class:"row between" }, el("h3", { text:client.name || client.email || "Klient" }),
-      el("div", { class:"row" }, log && log.fatigue != null ? el("span", { class:"chip", text:`Zmęczenie ${log.fatigue}/10` }) : null,
-        A.clients.some(c => c.id === client.id) && !log ? el("button", { class:"ghost", title:"Nie było na treningu – nie liczy się do „Wpisało się”", onclick(){ toggleAbsent(client, true); }, text:"Nieobecny" }) : null,
-        A.clients.some(c => c.id === client.id) ? el("button", { onclick(){ openEntry(client, wid); }, text: log ? "Edytuj wyniki" : "Wpisz wyniki" }) : null,
-        el("button", { class:"ghost", onclick(){ openClient(client.id); }, text:"Historia →" }))),
-    client.manual ? el("span", { class:"chip", style:"align-self:flex-start", text:"bez konta · wpisuje trener" }) : null,
+  if (!rows) return out;
+  const open = A.resOpen = A.resOpen || {};
+  const details = ({ client, log }, newer) => el("div", { class:"stack res-body" },
     log && log.pain ? el("span", { class:"chip bad", style:"align-self:flex-start;white-space:normal", text:"Ból: " + log.pain }) : null,
     log ? el("div", { class:"list" }, (log.entries || []).map(e => el("div", { class:"stack", style:"gap:4px" },
-        el("span", { style:"font-weight:600", text:`${e.exName} · cel ${e.targetSets}×${e.repsMin ? e.repsMin + "–" : ""}${e.targetReps}${HZ.isSec(e) ? " s" : ""}` }),
+        el("span", {}, el("b", { text:e.exName }), el("span", { class:"small muted", text:` cel ${e.targetSets}×${e.repsMin ? e.repsMin + "–" : ""}${e.targetReps}${HZ.isSec(e) ? " s" : ""}` })),
         el("span", { class:"num", style:"font-size:1.05rem", text:HZ.setsText(e) }),
         techPick(log, client, wid, e))))
       : newer ? null : el("span", { class:"muted small", text:"Brak wpisu z tego treningu." }),
     newer ? draftBox(newer, client, wid, !!log) : null,
-    log && log.note ? el("p", { class:"small", text:"Notatka / feedback: " + log.note }) : null,
-    log && A.clients.some(c => c.id === client.id) ? feedbackBox(log, client, wid) : null)); });
+    log && log.note ? el("p", { class:"small" }, el("b", { text:"Wiadomość: " }), log.note) : null,
+    log && known(client) ? feedbackBox(log, client, wid) : null,
+    el("div", { class:"row" }, known(client) ? el("button", { onclick(){ openEntry(client, wid); }, text: log ? "Edytuj wyniki" : "Wpisz wyniki" }) : null,
+      known(client) ? el("button", { class:"ghost", onclick(){ openClient(client.id); }, text:"Karta klienta ›" }) : null));
+  const list = [...rows0].sort((a, b) => (b.log ? 1 : 0) - (a.log ? 1 : 0) || (a.client.name || "").localeCompare(b.client.name || "", "pl"));
+  const free = list.filter(r => known(r.client) && !r.log);
+  out.push(el("div", { class:"card res-card" }, el("div", { class:"stack", style:"gap:2px" }, el("h3", { text:"Uczestnicy" }),
+      el("span", { class:"small muted", text:"✓ po lewej to obecność. Stuknij osobę, żeby zobaczyć lub wpisać wyniki." + (su ? ` Zapisanych: ${su.uids.length}${w.limit ? "/" + w.limit : ""}.` : "") })),
+    el("div", { class:"res-list" }, list.map(r => { const c = r.client, abs = isAbs(r), newer = draftOf(r), on = !!open[c.id];
+      const [k, t] = abs ? ["absent", "nieobecny/-a"] : r.log ? ["sent", "✓ wysłane"] : newer ? ["typing", "✎ wpisuje"] : ["", "brak"];
+      const sub = [r.log && r.log.fatigue != null ? `zmęczenie ${r.log.fatigue}/10` : null, r.log && r.log.note ? "💬 wiadomość" : null, r.log && r.log.pain ? "⚠ ból" : null,
+        r.log && newer ? "niewysłane zmiany" : null, c.manual ? "bez konta" : null, su && su.uids.includes(c.id) ? "zapisany/-a" : null].filter(Boolean).join(" · ");
+      return el("div", { class:"res-row" + (abs ? " absent" : "") + (on ? " open" : "") },
+        el("div", { class:"res-top" },
+          known(c) ? el("button", { type:"button", class:"att", "aria-pressed":String(!abs), disabled: r.log ? true : null, title: r.log ? "Ma wyniki – obecny/-a" : abs ? "Oznacz jako obecnego" : "Oznacz jako nieobecnego",
+            "aria-label":`${c.name}: ${abs ? "nieobecny" : "obecny"}`, onclick(){ setAbs([c.id], !abs); }, text: abs ? "✗" : "✓" }) : null,
+          el("button", { type:"button", class:"res-open", "aria-expanded":String(on), onclick(){ open[c.id] = !on; render(); } }, HZ.avatar(c, "av av-sm"),
+            el("span", { class:"ex-item-main" }, el("b", { text:c.name || c.email || "Klient" }), sub ? el("span", { class:"small muted", text:sub }) : null),
+            el("span", { class:"live-st " + k, text:t }), el("span", { class:"acc-chev", "aria-hidden":"true" }))),
+        on ? details(r, newer) : null); })),
+    free.length ? el("details", { class:"ctl-box" }, el("summary", { class:"small", text:"Obecność dla wszystkich" }), el("div", { class:"row", style:"margin-top:6px" },
+      el("button", { class:"ghost small", onclick(){ setAbs(free.map(r => r.client.id), false); }, text:"Wszyscy obecni" }),
+      su ? el("button", { class:"ghost small", onclick(){ setAbs(free.filter(r => !su.uids.includes(r.client.id)).map(r => r.client.id), true); }, text:"Obecni = zapisani" }) : null,
+      el("button", { class:"ghost small", onclick(){ setAbs(free.map(r => r.client.id), true); }, text:"Bez wyników = nieobecni" }))) : null,
+    el("div", { class:"row" }, el("button", { class:"ghost small", onclick(){ loadResults(wid); }, text:"Odśwież" }), done.length ? el("button", { class:"ghost small", onclick(){ exportCsv(wid, done); }, text:"Pobierz do Excela" }) : null)));
   return out;
 }
-/* ---------- class "live": who is here, who is typing, who sent – one tap for attendance ---------- */
-let liveTimer = null;
-function liveCard(w, rows, absent){
-  if (!w || !rows) return null;
-  const isToday = w.date === HZ.todayISO();
-  clearTimeout(liveTimer); if (isToday && A.tab === "results") liveTimer = setTimeout(() => { if (A.tab === "results" && A.res.wid === w.id && !A.entry && document.visibilityState === "visible") loadResults(w.id, true); }, 20000);
-  const su = A.signups && A.signups[w.id];
-  const list = rows.filter(r => A.clients.some(c => c.id === r.client.id)).sort((a, b) => (su ? (su.uids.includes(b.client.id) ? 1 : 0) - (su.uids.includes(a.client.id) ? 1 : 0) : 0) || (a.client.name || "").localeCompare(b.client.name || "", "pl"));
-  const status = r => absent.has(r.client.id) && !r.log ? ["absent", "nieobecny/-a"] : r.log ? ["sent", "✓ wysłane"] : A.res.drafts && A.res.drafts.get(r.client.id) ? ["typing", "✎ wpisuje"] : ["", "—"];
-  const counts = { sent:list.filter(r => r.log).length, typing:list.filter(r => !r.log && A.res.drafts && A.res.drafts.get(r.client.id)).length, here:list.filter(r => !(absent.has(r.client.id) && !r.log)).length };
-  const setAll = async (ids, on) => { const next = new Set(absent); ids.forEach(id => on ? next.add(id) : next.delete(id));
-    const { error } = await HZ.api.setAbsent(w.id, [...next]); if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; } A.res.absent = next; render(); };
-  return el("details", { class:"card live", open: (isToday || A.liveOpen) ? true : null, ontoggle(e){ A.liveOpen = e.target.open; } },
-    el("summary", {}, el("span", { class:"row between", style:"display:inline-flex;width:calc(100% - 20px);flex-wrap:nowrap" }, el("b", { text: isToday ? "Zajęcia na żywo" : "Obecność i status" }),
-      el("span", { class:"small muted", text:`obecni ${counts.here} · wpisuje ${counts.typing} · wysłało ${counts.sent}` }))),
-    el("p", { class:"small muted", text: (isToday ? "Odświeża się co 20 s. " : "") + "Stuknij ✓, żeby oznaczyć obecność – nieobecni nie liczą się do wyników i nie uzupełnią treningu później." + (su ? ` Zapisanych: ${su.uids.length}${w.limit ? "/" + w.limit : ""}.` : "") }),
-    el("div", { class:"row" }, el("button", { class:"ghost small", onclick(){ setAll(list.filter(r => !r.log).map(r => r.client.id), false); }, text:"Wszyscy obecni" }),
-      su ? el("button", { class:"ghost small", onclick(){ setAll(list.filter(r => !r.log && !su.uids.includes(r.client.id)).map(r => r.client.id), true); }, text:"Obecni = zapisani" }) : null,
-      el("button", { class:"ghost small", onclick(){ setAll(list.filter(r => !r.log).map(r => r.client.id), true); }, text:"Wszyscy nieobecni" })),
-    el("div", {}, list.map(r => { const [k, t] = status(r), abs = k === "absent";
-      return el("div", { class:"live-row" + (abs ? " absent" : "") },
-        el("button", { type:"button", class:"att", "aria-pressed":String(!abs), disabled: r.log ? true : null, title: r.log ? "Ma wyniki – obecny/-a" : abs ? "Oznacz jako obecnego" : "Oznacz jako nieobecnego",
-          "aria-label":`${r.client.name}: ${abs ? "nieobecny" : "obecny"}`, onclick(){ setAll([r.client.id], !abs); }, text: abs ? "✗" : "✓" }),
-        el("span", {}, HZ.avatar(r.client, "av av-sm"), " ", el("b", { text:r.client.name || "Klient" }), su && su.uids.includes(r.client.id) ? el("span", { class:"small muted", text:" · zapisany/-a" }) : null),
-        el("span", { class:"live-st " + k, text:t })); })));
-}
+let liveTimer = null;   // today's results refresh by themselves every 20 s
 function exportCsv(wid, rows){
   const w = S.workouts.find(x => x.id === wid);
   const lines = [["data","trening","klient","cwiczenie","cel","typ","seria","obciazenie","powtorzenia","RIR","zmeczenie"].join(";")];
@@ -656,7 +664,7 @@ function entryView(){
           el("div", { class:"row", style:"gap:4px" }, el("span", { class:"badge", text:`${st.sets || "?"} × ${HZ.repsTxt(st)}` }), tRir != null ? el("span", { class:"badge rir", text:`RIR ${tRir}` }) : null)),
         HZ.modeToggle(mode, m => { d.mode[st.id] = m; d.st[st.id] = entrySets(w, st, exBase, m, logs); render(); }, exBase),
         HZ.tipBox(sg, load => { HZ.applyLoad(ex, sets, load); render(); }, (sets.find(s => !s.warmup) || {}).load),
-        isMain && (mode === "kg" || mode === "band") && sets.some(s => s.warmup) ? HZ.targetBox(ex, sets, render, `en-${st.id}`) : null,
+        isMain && (mode === "kg" || mode === "band") && sets.some(s => s.warmup) ? HZ.warmHint(ex, sets) : null,
         HZ.setsEditor(ex, sets, `en-${st.id}`, structural => { if (structural) render(); }, { repsHint:sg.reps, noWarmup:!isMain, noRir:(S.config.features || {}).rir === "off", unit:st.unit })));
     }
   }
@@ -774,13 +782,22 @@ function clientsView(){
       el("span", {}, el("b", { text:"Klient zaawansowany" }), " – widzi funkcje, które w ustawieniach są włączone „dla zaawansowanych” (np. RIR)."));
     const goals = HZ.feat("goals") ? HZ.goalsCard(c.goals || [], A.clientLogs || [], async next => { const { error } = await HZ.api.setGoals(c.id, next);
         if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; } c.goals = next; toast("Zapisano cele klienta"); render(); }, { key:"c-" + c.id, by:"coach", rerender:render, title:"Cele klienta", empty:"Brak celów. Dodaj cel, a klient zobaczy go u siebie z paskiem postępu." }) : null;
-    return [el("div", { class:"row" }, el("button", { onclick(){ A.clientId = null; render(); }, text:"← Wszyscy klienci" }), el("span", { class:"small muted", text:c.email || "" })), clientSummary(c), goals, recordsEditor(c), pastCard(c), advBar, planCard(c), S.config.features.custom ? customCard(c) : null, techHistory(c), delBar, mergeBox, consentBar, bwBar,
-      ...(A.clientLogs ? [A.clientLogs.length ? HZ.personalStats(A.clientLogs, `Statystyki: ${c.name || "klient"}`, A.appr || {}) : null, ...HZ.progressView(A.clientLogs, c.name || "Klient", "c-" + A.clientId, render, { bw: c.bodyweight })] : [el("div", { class:"empty", text:"Wczytuję historię…" })])];
+    const logsReady = !!A.clientLogs, has = logsReady && A.clientLogs.length, plan = planCard(c), tech = techHistory(c), k = "cl-";
+    return [el("button", { class:"ghost back-btn", onclick(){ A.clientId = null; render(); window.scrollTo(0, 0); }, text:"‹ Wszyscy klienci" }), clientSummary(c),
+      plan ? HZ.fold(k + "plan", "Plan na następny trening", "ustaw ciężar i powtórzenia", () => [plan], render) : null,
+      HZ.fold(k + "past", "Wpisz wyniki za klienta", "także ze starszych treningów", () => [pastCard(c)], render),
+      ...(logsReady ? HZ.progressView(A.clientLogs, c.name || "Klient", "c-" + A.clientId, render, { bw: c.bodyweight }) : [el("div", { class:"empty", text:"Wczytuję historię…" })]),
+      ...(has ? HZ.personalStats(A.clientLogs, "", A.appr || {}, render, "cl").slice(1) : []),
+      HZ.fold(k + "goals", HZ.feat("goals") ? "Cele i rekordy dodane ręcznie" : "Rekordy dodane ręcznie", "klient widzi je w Postępach", () => [goals, recordsEditor(c)], render),
+      S.config.features.custom ? HZ.fold(k + "custom", "Progresja i zadanie", "tempo dokładania ciężaru, dodatkowe zadanie", () => [customCard(c)], render) : null,
+      tech ? HZ.fold(k + "tech", "Ocena techniki", "widzisz tylko Ty", () => [tech], render) : null,
+      HZ.fold(k + "data", "Masa ciała, zgody i widok", [c.bodyweight ? `${HZ.fmtKg(c.bodyweight)} kg` : "brak masy ciała", c.sex ? null : "brak płci", cs.ranking ? "w rankingu" : "poza rankingiem"].filter(Boolean).join(" · "), () => [bwBar, advBar, consentBar], render),
+      HZ.fold(k + "acc", "Połącz lub usuń konto", c.email || (c.guest ? "gość" : c.manual ? "bez konta" : ""), () => [mergeBox, delBar], render)];
   }
   const nameIn = el("input", { id:"manual-name", maxlength:"60", placeholder:"Imię (i nazwisko)" });
   const infIn = el("input", { id:"manual-inf", type:"checkbox", style:"width:auto;margin-top:3px" });
   const rkIn = el("input", { id:"manual-rank", type:"checkbox", style:"width:auto;margin-top:3px" });
-  const addCard = el("div", { class:"card" }, el("h3", { text:"Dodaj klienta bez konta" }),
+  const addCard = el("div", { class:"card" },
     el("p", { class:"small muted", text:"Dla osób bez telefonu. Wyniki wpisujesz za nich w zakładce Wyniki (przycisk „Wpisz wyniki”). Pojawiają się w rankingu i statystykach jak wszyscy." }),
     el("label", { class:"row small consent", style:"flex-wrap:nowrap;align-items:flex-start;gap:8px;cursor:pointer" }, infIn,
       el("span", {}, "Klient ma ukończone 16 lat i został poinformowany o przetwarzaniu danych (", HZ.policyLink("polityka prywatności"), "). (wymagane)")),
@@ -798,15 +815,16 @@ function clientsView(){
       for (const c of stale){ const { error } = await HZ.api.deleteClientData(c.id); if (error){ toast(HZ.dbError(error)); break; } A.clients = A.clients.filter(x => x.id !== c.id); }
       A.rankRows = null; toast("Usunięto nieaktywnych gości"); render(); }, text:"Usuń ich dane" })) : null;
   if (!A.clients.length) return [inviteCard(), addCard, el("div", { class:"empty" }, el("h3", { text:"Brak klientów" }), el("p", { class:"small", text:"Klienci pojawią się tu po założeniu konta na stronie głównej z kodem klubu albo gdy dodasz ich powyżej." }))];
-  return [inviteCard(), cleanCard, addCard, el("div", { class:"card" },
-    el("div", { class:"row between" }, el("h2", { text:`Klienci (${A.clients.length})` }), el("button", { async onclick(){ await loadClients(); render(); toast("Odświeżono"); }, text:"Odśwież" })),
-    el("div", { class:"tablewrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", { text:"Imię" }), el("th", { text:"Treningi" }), el("th", { text:"Ostatni" }), el("th", { text:"Śr. zmęcz." }))),
-      el("tbody", {}, A.clients.map(c => { const s = A.stats[c.id] || { n:0 };
-        return el("tr", {},
-          el("td", {}, el("button", { class:"link", onclick(){ openClient(c.id); }, text:c.name || c.email }), " ", el("button", { class:"ghost small", style:"padding:2px 8px", onclick(){ openClient(c.id); }, text:"+ wyniki" }), c.manual ? el("span", { class:"small muted", text:" · bez konta" }) : null, c.guest ? el("span", { class:"chip", style:"margin-left:6px", text:"gość" }) : null),
-          el("td", { text:s.n }), el("td", { text: s.last ? HZ.fmtDate(s.last) : "–" }),
-          el("td", { text: s.fn ? (s.fsum / s.fn).toLocaleString("pl-PL", { maximumFractionDigits:1 }) : "–" })); })))))];
+  const q = (A.cq || "").trim().toLowerCase(), shown = A.clients.filter(c => !q || `${c.name || ""} ${c.email || ""}`.toLowerCase().includes(q));
+  return [cleanCard, el("div", { class:"card" },
+      el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("h2", { text:`Klienci (${A.clients.length})` }), el("button", { class:"ghost small", async onclick(){ await loadClients(); render(); toast("Odświeżono"); }, text:"Odśwież" })),
+      A.clients.length > 6 ? el("input", { id:"cl-q", type:"search", placeholder:"🔍 Szukaj po imieniu…", "aria-label":"Szukaj klienta", value:A.cq || "", oninput(ev){ A.cq = ev.target.value; const pos = ev.target.selectionStart; render(); const n = document.getElementById("cl-q"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} } } }) : null,
+      shown.length ? el("div", { class:"ex-list" }, shown.map(c => { const x = A.stats[c.id] || { n:0 };
+        return el("button", { type:"button", class:"ex-item", onclick(){ openClient(c.id); } }, HZ.avatar(c, "av av-sm"),
+          el("span", { class:"ex-item-main" }, el("b", { text:c.name || c.email || "Klient" }), el("span", { class:"small muted", text:[x.n ? `${x.n} ${HZ.plural(x.n, "trening", "treningi", "treningów")} · ostatnio ${HZ.fmtDate(x.last)}` : "jeszcze bez treningu", c.manual ? "bez konta" : c.guest ? "gość" : null].filter(Boolean).join(" · ") })),
+          el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" })); })) : el("p", { class:"small muted", text:"Nikogo nie znaleziono." })),
+    HZ.fold("cl-invite", "Zaproś klienta", "link i kod QR", () => [inviteCard()], render),
+    HZ.fold("cl-add", "Dodaj klienta bez konta", "dla osób bez telefonu – wyniki wpisujesz Ty", () => [addCard], render)];
 }
 
 /* ---------- plan for the next training: trainer's weight & reps, or approve the system's suggestion ---------- */
@@ -835,8 +853,7 @@ function planCard(c){
       const extra = () => ({ keep: !!draft.keep, ...(draft.type === "kg" && draft.warm.some(v => v != null) ? { warm: draft.warm.slice(0, nW).map(v => v == null ? null : v) } : {}) });
       const bump = d => { const cur = typeof draft.load === "number" ? draft.load : (typeof sg.next === "number" ? sg.next : 0); draft.load = Math.max(0, Math.round((cur + d) * 100) / 100); render(); };
       const bandStep = d => { const bs = S.config.bands; let i = draft.load === "none" ? bs.length : HZ.bandIdx(draft.load); if (i < 0) i = 0; i = Math.max(0, Math.min(bs.length, i + d)); draft.load = i >= bs.length ? "none" : bs[i].id; render(); };
-      return el("div", { class:"stack", style:"gap:6px" },
-        el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("b", {}, HZ.kindDot(ex), " ", ex.name), tip ? el("span", { class:"chip", text:"✓ " + tip.title.replace("Trener zaleca: ", "") }) : null),
+      return HZ.fold("plan-" + c.id + exId, ex.name, tip ? "✓ Ustawione: " + tip.title.replace("Trener zaleca: ", "") : "Podpowiedź: " + sg.title, () => el("div", { class:"stack", style:"gap:8px" },
         lastW ? el("span", { class:"small", text:`Ostatnio (${HZ.fmtDate(sorted.find(l => (l.entries || []).includes(lastE)).date)}): ${HZ.setsText(lastW, false)}` }) : null,
         el("span", { class:"small muted", text:"System: " + sg.title + (sg.reps ? ` · ${sg.reps} powt.` : "") }),
         allowed.length > 1 ? el("div", { class:"modes", role:"group", "aria-label":"Ciężar czy guma" }, allowed.map(m => el("button", { type:"button", "aria-pressed":String(draft.type === m),
@@ -862,7 +879,7 @@ function planCard(c){
           sg.kind === "up" ? el("button", { onclick(){ save(exId, { load:sg.next, reps:String(T), type, at:new Date().toISOString(), src:"trener", ...extra() }); }, text:`✓ Dołóż i zostań przy ${T} powt.` }) : null,
           el("button", { onclick(){ if (draft.load == null || draft.load === ""){ toast("Wpisz ciężar albo wybierz gumę."); return; }
             save(exId, { load:draft.load, reps:String(draft.reps || "").trim().replace(/-/g, "–").slice(0, 10), type:draft.type, at:new Date().toISOString(), src:"trener", ...extra() }); }, text:"Zapisz moje" }),
-          tip ? el("button", { class:"ghost", onclick(){ save(exId, null); }, text:"Usuń" }) : null)); })));
+          tip ? el("button", { class:"ghost", onclick(){ save(exId, null); }, text:"Usuń" }) : null)), render, { cls:"flat" }); })));
 }
 /* individual progression + extra task (feature "custom") */
 function customCard(c){
@@ -913,7 +930,7 @@ function featCard(){
     el("span", {}, el("b", { text:label }), hint ? " – " + hint : ""));
   return el("div", { class:"card" }, el("h2", { text:"Funkcje dla klientów" }),
     el("p", { class:"small muted", text:"Domyślnie widok klienta jest prosty. Bardziej zaawansowane rzeczy włączasz wszystkim albo tylko klientom oznaczonym jako zaawansowani (Klienci → imię). Ty w panelu widzisz zawsze wszystko." }),
-    el("div", { class:"grid2" },
+    el("div", { class:"stack", style:"gap:14px" },
       sel("rir", "RIR (zapas powtórzeń)", "Bez RIR podpowiedzi opierają się na zrobionych powtórzeniach."),
       sel("acc", "Akcesoria (stacje)", "Wyłączone: klient widzi tylko trening główny. Akcesoria zostają w planie."),
       sel("pain", "„Czy coś bolało?” (beta)", "Po wpisaniu klient dostaje radę: zmniejsz ciężar albo zapytaj trenera.")),
@@ -957,14 +974,24 @@ async function decide(p, val){
   if (S.config.rankingEnabled !== false && p.client.consent && p.client.consent.ranking) await syncManualRanking(p.client, A.allLogs.filter(l => l.user_id === p.client.id));
   A.rankRows = null; toast(val === "ok" ? "Zatwierdzono rekord" : "Odrzucono – nie liczy się do rekordów"); render();
 }
+async function decideAll(list){
+  if (!window.confirm(`Zatwierdzić wszystkie rekordy (${list.length})? Wejdą do rekordów i rankingu.`)) return;
+  A.busyAll = true; render(); let ok = 0; const touched = new Map();
+  for (const p of list){ const { error } = await HZ.api.setApproval(p.logId, p.client.id, p.stationId, "ok");
+    if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); break; }
+    const a = A.appr[p.logId] || (A.appr[p.logId] = { id:p.logId, user_id:p.client.id, items:{} }); a.items = { ...(a.items || {}), [p.stationId]:"ok" }; touched.set(p.client.id, p.client); ok++; }
+  if (S.config.rankingEnabled !== false) for (const c of touched.values()) if (c.consent && c.consent.ranking) await syncManualRanking(c, A.allLogs.filter(l => l.user_id === c.id));
+  A.busyAll = false; A.rankRows = null; if (ok) toast(`Zatwierdzono ${ok} ${HZ.plural(ok, "rekord", "rekordy", "rekordów")}`); render();
+}
 function approvalCard(){
   const list = pendingAll(); if (!list.length) return null;
-  return el("div", { class:"card", style:"border-color:var(--accent)" }, el("h2", { text:`Rekordy do zatwierdzenia (${list.length})` }),
-    el("p", { class:"small muted", text:"Nie liczą się do rekordów i rankingu, dopóki ich nie zatwierdzisz. Odrzucony wynik zostaje w historii klienta." }),
-    el("div", { class:"list" }, list.map(p => el("div", { class:"stack", style:"gap:6px" },
-      el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("b", { text:`${p.client.name} · ${p.name}` }), el("span", { class:"chip" + (p.reason === "duży skok" ? " warn" : ""), text:p.reason })),
-      el("span", { class:"small", text:`${p.from === 0 ? "bez ciężaru" : HZ.fmtKg(p.from) + " kg"} → ${HZ.fmtKg(p.to)} kg × ${p.reps} (${HZ.fmtDate(p.date)}), +${HZ.fmtKg(Math.round((p.to - p.from) * 100) / 100)} kg` }),
-      el("div", { class:"row" }, el("button", { class:"primary", onclick(){ decide(p, "ok"); }, text:"✓ Zatwierdź" }), el("button", { class:"ghost", onclick(){ decide(p, "no"); }, text:"✕ Odrzuć" }))))));
+  return HZ.fold("approve", "Rekordy do zatwierdzenia", "duże skoki – nie liczą się, dopóki ich nie zatwierdzisz", () => [
+    list.length > 1 ? el("button", { style:"align-self:flex-start", disabled: A.busyAll || null, onclick(){ decideAll(list); }, text: A.busyAll ? "Zatwierdzam…" : `Zatwierdź wszystkie (${list.length})` }) : null,
+    el("div", { class:"appr-list" }, list.map(p => el("div", { class:"appr" },
+      el("div", { class:"stack", style:"gap:1px;min-width:0" }, el("span", {}, el("b", { text:p.client.name }), ` · ${p.name}`),
+        el("span", { class:"small muted", text:`${p.from === 0 ? "bez ciężaru" : HZ.fmtKg(p.from) + " kg"} → ${HZ.fmtKg(p.to)} kg × ${p.reps} · ${HZ.fmtDate(p.date)}` })),
+      el("button", { class:"appr-ok", "aria-label":`Zatwierdź: ${p.client.name}, ${p.name}`, onclick(){ decide(p, "ok"); }, text:"✓" }), el("button", { class:"ghost", "aria-label":`Odrzuć: ${p.client.name}, ${p.name}`, onclick(){ decide(p, "no"); }, text:"✕" })))),
+    el("p", { class:"small muted", text:"Odrzucony wynik zostaje w historii klienta." })], render, { badge:list.length });
 }
 /* unsent draft: the trainer sees it and can save it as the result */
 /* trainer's comment to a client's result – the client sees it with the training and in "Postępy" */
@@ -1000,7 +1027,7 @@ function techPick(log, client, wid, e){
     onchange(ev){ save({ score:cur.score ?? null, note:ev.target.value.trim().slice(0,120) }); } });
   return el("div", { class:"techpick" }, el("span", { class:"small muted", text:"Technika:" }),
     [1,2,3,4,5].map(n => el("button", { type:"button", class:"ghost", "aria-pressed":String(cur.score === n), title:["","zła","słaba","ok","dobra","bardzo dobra"][n],
-      onclick(){ save({ score: cur.score === n ? null : n, note:cur.note || "" }); }, text:String(n) })), note);
+      onclick(){ save({ score: cur.score === n ? null : n, note:cur.note || "" }); }, text:String(n) })), cur.score != null || cur.note ? note : null);
 }
 function techHistory(c){
   if (!A.clientTech || !A.clientLogs) return null;
@@ -1050,7 +1077,7 @@ function inviteCard(){
           navigator.share ? el("button", { async onclick(){ try { await navigator.share({ title:"Hubzone Weightlifting e-Dziennik", text:"Zapisuj swoje wyniki z treningu w e-Dzienniku Hubzone:", url }); } catch(e){} }, text:"Udostępnij" }) : null),
         A.joinCode ? el("label", { class:"row small", style:"flex-wrap:nowrap;cursor:pointer" },
           el("input", { id:"invite-nocode", type:"checkbox", style:"width:auto", checked: A.inviteNoCode || null, onchange(e){ A.inviteNoCode = e.target.checked; render(); } }),
-          el("span", { text:"Link bez kodu klubu (np. do publicznego posta)" })) : el("p", { class:"small", style:"color:var(--bad)", text:"Ustaw kod klubu w zakładce „Ćwiczenia i ustawienia”, wtedy link wpuści od razu." }))));
+          el("span", { text:"Link bez kodu klubu (np. do publicznego posta)" })) : el("p", { class:"small", style:"color:var(--bad)", text:"Ustaw kod klubu (Opcje → Kod klubu i goście), wtedy link wpuści od razu." }))));
 }
 function qrScreen(){
   const url = inviteLink(); const qr = HZQR.svg(url); qr.setAttribute("class", "qr big");

@@ -241,7 +241,7 @@ HZ.setTheme = patch => { const t = { ...HZ.getTheme(), ...patch }; try { localSt
 try { HZ.applyTheme(); if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", HZ.applyTheme); } catch(e){}
 
 /* ---------- automatic update: when a newer version is published, every open app reloads itself ---------- */
-HZ.APP_V = "202612221150";
+HZ.APP_V = "202612222359";
 HZ.checkUpdate = async () => { try {
   const r = await fetch("version.json?t=" + Date.now(), { cache:"no-store" }); if (!r.ok) return;
   const { v } = await r.json(); if (!v || v === HZ.APP_V) return;
@@ -598,11 +598,20 @@ const TAB_ICONS = {
 const tabIcon = k => { const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", "tab-ic");
   p.setAttribute("d", TAB_ICONS[k] || TAB_ICONS.today); s.append(p); return s; };
+/* collapsible card used everywhere: title + one line of context, content only when open (state kept in memory) */
+const folds = {};
+HZ.fold = (key, title, sub, content, rerender, o = {}) => { const open = folds[key] ?? !!o.open;
+  return el("div", { class:"card acc-sec" + (open ? " open" : "") + (o.cls ? " " + o.cls : "") },
+    el("button", { type:"button", class:"acc-head", "aria-expanded":String(open), onclick(){ folds[key] = !open; rerender(); } },
+      el("span", { class:"stack", style:"gap:1px;text-align:left;flex:1" }, el("b", { text:title }), sub ? el("span", { class:"small muted", text:sub }) : null),
+      o.badge ? el("span", { class:"tab-badge", text:String(o.badge) }) : null, el("span", { class:"acc-chev", "aria-hidden":"true" })),
+    open ? el("div", { class:"stack acc-body" }, [content()].flat(Infinity).filter(Boolean)) : null); };
+HZ.foldSet = (key, on) => { folds[key] = on; };
 /* section bar (icons + names; short names on phones). items: [key, label, shortLabel?, badge?] */
 HZ.tabBar = (items, cur, onPick) => el("nav", { class:"tabs", "aria-label":"Sekcje" },
   items.map(([k, label, short, badge]) => { const two = short && short !== label;
     return el("button", { type:"button", "aria-pressed":String(cur === k), "aria-current": cur === k ? "page" : null, "aria-label": badge ? `${label} (${badge})` : two ? label : null,
-      onclick(){ if (cur !== k){ onPick(k); window.scrollTo(0, 0); } } },
+      onclick(){ onPick(k); window.scrollTo(0, 0); } },
       tabIcon(k), two ? [el("span", { class:"tab-l", text:label }), el("span", { class:"tab-s", text:short })] : el("span", { class:"tab-one", text:label }),
       badge ? el("span", { class:"tab-badge", "aria-hidden":"true", text:String(badge) }) : null); }));
 
@@ -667,6 +676,7 @@ HZ.rirPicker = (val, onVal, id) => {
 };
 HZ.rirSelect = (val, onVal, id) => el("select", { id, "aria-label":"Zapas powtórzeń (RIR)", value: val == null ? "" : String(val), onchange(e){ onVal(e.target.value === "" ? null : Number(e.target.value)); } },
   el("option", { value:"", text:"–" }), [0,1,2,3,4,5].map(n => el("option", { value:String(n), text: n === 5 ? "5+" : String(n) })));
+const ctlOpen = new Set();   // "change the number of sets" stays open while tapping + / −
 HZ.setsEditor = (ex, sets, keyPrefix, onChange, opts = {}) => {
   const head = el("div", { class:"set head" }, el("span", { text:"#" }), el("span", { text: ex.type === "band" ? "Guma" : ex.type === "bw" ? "Dociąż." : "Ciężar" }), el("span", { class: opts.unit === "s" ? "sec-h" : null, text: opts.unit === "s" ? "Sekundy" : "Powt." }));
   let wn = 0, rn = 0;
@@ -678,8 +688,9 @@ HZ.setsEditor = (ex, sets, keyPrefix, onChange, opts = {}) => {
       for (let j = i+1; j < sets.length; j++) if (!!sets[j].warmup === !!s.warmup && (JSON.stringify(sets[j].load) === JSON.stringify(old) || sets[j].load == null || sets[j].load === "")) sets[j].load = v;
       setTimeout(() => onChange(true), 0); };
     /* warm-ups of a weight exercise can be done on a band (mix: band → body weight → weight) */
-    const mixable = s.warmup && ex.type === "kg" && S.config.bands.length;
-    const onBand = mixable && typeof s.load === "string" && s.load !== HZ.SCAP;
+    const isBandNow = typeof s.load === "string" && !!s.load && s.load !== HZ.SCAP;
+    const mixable = s.warmup && ex.type === "kg" && S.config.bands.length && (ex.modes !== "kg" || isBandNow);   // weight-only lifts (squat): no band switch
+    const onBand = mixable && isBandNow;
     const label = s.warmup ? "W" + (++wn) : String(++rn);
     return el("div", { class:"set" + (s.warmup ? " warm" : "") },
       el("span", { class:"n", title: s.warmup ? "Seria wstępna" : null, text:label }),
@@ -695,7 +706,7 @@ HZ.setsEditor = (ex, sets, keyPrefix, onChange, opts = {}) => {
       s.warmup ? (warmIdx(i) === 0 && (ex.type === "band" ? ex.warmLabelBand : ex.warmLabel) && s.load !== HZ.SCAP ? el("span", { class:"wnote", text:HZ.warmText(ex) }) : null) : (opts.noRir ? null : HZ.rirPicker(s.rir, v => { s.rir = v; onChange(false); }, `${keyPrefix}-i${i}`)));
   });
   const nWarm = sets.filter(s => s.warmup).length, nWork = sets.length - nWarm;
-  const ctl = el("div", { class:"row" },
+  const ctl = el("div", { class:"row set-ctl" },
     opts.noWarmup ? null : el("button", { type:"button", class:"ghost", onclick(){
       const work = sets.find(s => !s.warmup); const warm = sets.filter(s => s.warmup);
       sets.splice(nWarm, 0, { load:null, reps:null, rir:null, warmup:true });
@@ -705,18 +716,24 @@ HZ.setsEditor = (ex, sets, keyPrefix, onChange, opts = {}) => {
     nWarm && !opts.noWarmup ? el("button", { type:"button", class:"ghost", onclick(){ sets.splice(nWarm - 1, 1); onChange(true); }, text:"− wstępna" }) : null,
     el("button", { type:"button", class:"ghost", onclick(){ const last = sets.filter(s => !s.warmup).pop(); sets.push({ load: last ? last.load : null, reps:null, rir:null }); onChange(true); }, text:"+ seria" }),
     nWork > 1 ? el("button", { type:"button", class:"ghost", onclick(){ sets.pop(); onChange(true); }, text:"− seria" }) : null);
+  const ctlBox = el("details", { class:"ctl-box", open: ctlOpen.has(keyPrefix) || null, ontoggle(e){ e.target.open ? ctlOpen.add(keyPrefix) : ctlOpen.delete(keyPrefix); } }, el("summary", { class:"small", text:"Zmień liczbę serii" }), ctl);
   const body = []; rows.forEach((r, i) => {
-    if (nWarm && i === 0) body.push(el("div", { class:"setsec warm row between", style:"flex-wrap:nowrap" }, el("span", { text:"Rozgrzewka – serie wstępne" }),
-      el("button", { type:"button", class:"wg-btn", onclick(){ HZ.warmGuide(); }, text:"ℹ️ Instrukcja" })));
-    if (nWarm && i === nWarm) body.push(el("div", { class:"setsec", text:"Serie robocze – te się liczą" }));
+    if (nWarm && i === 0) body.push(el("div", { class:"setsec warm row between", style:"flex-wrap:nowrap" }, el("span", { text:"Rozgrzewka" }),
+      el("button", { type:"button", class:"wg-btn", onclick(){ HZ.warmGuide(); }, text:"Jak to działa?" })));
+    if (nWarm && i === nWarm) body.push(el("div", { class:"setsec", text:"Serie robocze" }));
     body.push(r); });
-  return el("div", { class:"sets" + (opts.noRir ? " norir" : "") }, head, body, ctl);
+  return el("div", { class:"sets" + (opts.noRir ? " norir" : "") }, head, body, ctlBox);
 };
 HZ.tipBox = (sg, onPick, current) => el("div", { class:"tip " + sg.kind }, el("span", { class:"ic", "aria-hidden":"true", text:{ up:"↑", hold:"=", down:"↓", first:"•", plan:"★" }[sg.kind] }),
-  el("div", { class:"stack", style:"gap:6px;min-width:0" }, el("div", {}, el("b", { text:sg.title }), tipText(sg.text)),
+  el("div", { class:"stack", style:"gap:6px;min-width:0" }, el("div", {}, el("b", { text:sg.title }), ["up", "hold", "down"].includes(sg.kind) ? tipWhy(sg.text) : tipText(sg.text)),
     onPick && sg.options && sg.options.length > 1 ? el("div", { class:"chips" }, sg.options.map(o => el("button", { type:"button", class:"pick",
       "aria-pressed":String(JSON.stringify(current) === JSON.stringify(o.load)), onclick(){ onPick(o.load); }, text: o.label + (o.rec ? " · polecane" : "") }))) : null,
     onPick && sg.base != null ? customJump(sg, onPick, current) : null));
+/* why this weight: hidden behind one word, the previous result is already shown above */
+function tipWhy(t){ if (!t) return null;
+  const sp = el("span", { class:"tip-txt why", hidden:true, text:t });
+  const b = el("button", { type:"button", class:"link small tip-more", "aria-expanded":"false", onclick(){ sp.hidden = !sp.hidden; b.setAttribute("aria-expanded", String(!sp.hidden)); b.textContent = sp.hidden ? "Dlaczego?" : "Zwiń"; }, text:"Dlaczego?" });
+  return el("span", { class:"tip-wrap" }, sp, b); }
 /* long explanations: first lines only, "więcej" opens the rest */
 function tipText(t){
   if (!t || t.length < 140) return el("span", { text:t || "" });
@@ -745,52 +762,10 @@ HZ.modeToggle = (cur, onPick, exBase) => { const ok = exBase ? HZ.modesOf(exBase
   if (ok.length < 2) return null;
   return el("div", { class:"modes", role:"group", "aria-label":"Sposób wykonania" },
   ok.map(m => el("button", { type:"button", "aria-pressed":String(cur === m), onclick(){ if (cur !== m) onPick(m); }, text:HZ.MODE_LABEL[m] }))); };
-/* "target weight" for the working sets: warm-ups are calculated from it (W2 ≈60%, W3 ≈80%; W1 set by the trainer) */
-/* warm-up calculator: enter the working weight (or pick the working band) → W1, W2, W3 are filled in */
 HZ.loadName = (ex, v) => v === HZ.SCAP ? HZ.warmText(ex).toLowerCase() : typeof v === "string" ? (v === "none" ? "bez gumy" : HZ.bandName(v)) : v === 0 ? "bez ciężaru" : v == null || v === "" ? "?" : HZ.fmtKg(v) + " kg";
-HZ.targetBox = (ex, sets, onSet, idp, auto) => {
-  const band = ex.type === "band";
-  const work = sets.find(s => !s.warmup), warm = sets.filter(s => s.warmup);
-  const cur = work ? (band ? (work.load || null) : (typeof work.load === "number" ? work.load : null)) : null;
-  const apply = v => { const before = JSON.stringify(sets);
-    for (const x of sets){ if (!x.warmup) x.load = v; else if (x.reps == null) x.manual = false; }
-    HZ.refreshWarmups(ex, sets); if (JSON.stringify(sets) !== before) setTimeout(onSet, 0); };
-  let field, go;
-  if (band){
-    field = HZ.loadInput(ex, cur, v => { if (v) apply(v); }, idp + "-target");
-    go = () => { const v = document.getElementById(idp + "-target").value; if (!v){ HZ.toast("Wybierz gumę, na której robisz serie robocze."); return; } apply(v); };
-  } else {
-    const inp = el("input", { id:idp + "-target", inputmode:"decimal", placeholder:"np. 80", value: cur != null ? HZ.fmtKg(cur) : "", style:"max-width:6.5rem;text-align:center" });
-    go = () => { const v = HZ.parseNum(inp.value); if (v == null || v < 0 || v > 500){ HZ.toast("Wpisz ciężar serii roboczych w kg, np. 80."); return; } apply(v); };
-    inp.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); go(); } });
-    inp.addEventListener("change", go);
-    field = inp;
-  }
-  const plan = cur != null && warm.length ? [...warm.map((x, i) => `W${i + 1} ${HZ.loadName(ex, x.load)}`), `robocze ${HZ.loadName(ex, cur)}`].join(" → ") : null;
-  const ready = plan && warm.every(x => x.load != null && x.load !== "");
-  if (ready){
-    const steps = [...warm.map((x, i) => [`W${i + 1}`, HZ.loadName(ex, x.load)]), ["Robocze", HZ.loadName(ex, cur)]];
-    return el("div", { class:"target calc ready" + (auto ? " auto" : "") },
-      el("div", { class:"row between", style:"flex-wrap:nowrap" },
-        el("span", { class:"small calc-src", text: auto === "plan" ? "✓ Rozgrzewka z zalecenia trenera" : auto ? "✓ Rozgrzewka wyliczona z podpowiedzi" : "✓ Twoja rozgrzewka" }),
-        el("button", { type:"button", class:"link small", onclick(){ HZ.warmGuide(); }, text:"Jak to działa?" })),
-      el("ol", { class:"calc-chain", "aria-label":"Kolejne serie: " + plan }, steps.map(([n, v], i) => el("li", { class: i === steps.length - 1 ? "work" : null }, el("span", { class:"cc-n", text:n }), el("span", { class:"cc-v", text:v })))),
-      el("details", { class:"calc-change" }, el("summary", { class:"small", text: band ? "Inna guma robocza" : "Inny ciężar roboczy" }),
-        el("div", { class:"row", style:"flex-wrap:nowrap;gap:6px;margin-top:6px" }, el("div", { style: band ? "flex:1;min-width:0" : "" }, field),
-          el("button", { type:"button", onclick: go, text: band ? "Rozpisz rozgrzewkę" : "Przelicz" })),
-        el("span", { class:"small muted", text: band ? "Zaczynasz od mocniejszej gumy (więcej pomocy) i schodzisz do gumy roboczej." : "W2 ≈60%, W3 ≈80% ciężaru roboczego, zaokrąglone do talerzy." })));
-  }
-  return el("div", { class:"target calc" },
-    el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("b", { text:"🧮 Oblicz rozgrzewkę" }), el("button", { type:"button", class:"link small", onclick(){ HZ.warmGuide(); }, text:"ℹ️ Jak to działa?" })),
-    el("ol", { class:"calc-steps small" },
-      band ? el("li", {}, "Wybierz ", el("b", { text:"gumę serii roboczych" }), ".") : el("li", {}, "Wpisz ", el("b", { text:"ciężar serii roboczych (kg)" }), "."),
-      el("li", {}, "Kliknij ", el("b", { text: band ? "„Rozpisz rozgrzewkę”" : "„Oblicz serie wstępne”" }), " – W1, W2… wypełnią się same.")),
-    el("div", { class:"row", style:"flex-wrap:nowrap;gap:6px" }, el("div", { style: band ? "flex:1;min-width:0" : "" }, field),
-      el("button", { type:"button", class: cur == null ? "primary" : "", onclick: go, text: band ? "Rozpisz rozgrzewkę" : "Oblicz serie wstępne" })),
-    plan ? el("div", { class:"calc-plan" + (auto ? " auto" : "") }, el("span", { class:"small muted", text: auto === "plan" ? "✓ Wyliczone z zalecenia trenera:" : auto ? "✓ Wyliczone z podpowiedzi – gotowe do zrobienia:" : "Twoja rozgrzewka:" }), el("b", { text:plan }),
-      auto ? el("span", { class:"small muted", text:"Chcesz inny ciężar? Wpisz go powyżej i kliknij „Oblicz”." }) : null) : null,
-    el("span", { class:"small muted", text: band ? "Zaczynasz od mocniejszej gumy (więcej pomocy) i schodzisz do gumy roboczej." : "W2 ≈60%, W3 ≈80% ciężaru roboczego, zaokrąglone do talerzy." }));
-};
+/* no working weight yet: say where to type it (the warm-up is then calculated by itself) */
+HZ.warmHint = (ex, sets) => { const work = sets.find(s => !s.warmup), v = work && work.load;
+  return !sets.some(s => s.warmup) || (v != null && v !== "") ? null : el("p", { class:"hintline small", text: ex.type === "band" ? "Wybierz gumę w serii 1, a rozgrzewka wypełni się sama." : "Wpisz ciężar w serii 1, a rozgrzewka wypełni się sama." }); };
 /* dedicated guide for warm-up sets (opens over the page) */
 HZ.warmGuide = () => {
   if (document.querySelector(".wg-full")) return;
@@ -800,9 +775,8 @@ HZ.warmGuide = () => {
     el("div", { class:"wg-card" },
       el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("h2", { text:"🔥 Serie wstępne – instrukcja" }), el("button", { class:"ghost", "aria-label":"Zamknij", onclick: close, text:"✕" })),
       el("p", { text:"Serie wstępne (W1, W2, W3) to rozgrzewka przed seriami roboczymi. Przygotowują stawy i technikę. Nie liczą się do wyników, rekordów ani rankingu." }),
-      el("h3", { text:"Jak policzyć – 2 kroki" }),
-      el("ol", {}, el("li", {}, "W ramce ", el("b", { text:"🧮 Oblicz rozgrzewkę" }), " wpisz ciężar serii roboczych albo wybierz gumę roboczą."),
-        el("li", {}, "Kliknij ", el("b", { text:"„Oblicz”" }), " – aplikacja wpisze W1, W2, W3. Potem tylko wpisujesz zrobione powtórzenia.")),
+      el("h3", { text:"Jak policzyć" }),
+      el("p", {}, "Wpisz ciężar (albo wybierz gumę) w ", el("b", { text:"serii roboczej 1" }), ". Aplikacja sama wypełni W1, W2 i W3. Potem wpisujesz tylko powtórzenia."),
       el("h3", { text:"Ciężar – przykład: serie robocze 80 kg" }),
       ex("", [["W1", "20 kg (gryf) lub to, co ustawił trener", "5–6 powt."], ["W2", "47,5 kg (≈60%)", "3–4 powt."], ["W3", "65 kg (≈80%)", "1–2 powt."], ["1–3", "80 kg – serie robocze", "cel"]]),
       el("h3", { text:"Guma – przykład: serie robocze na zielonej" }),
@@ -812,7 +786,7 @@ HZ.warmGuide = () => {
       el("p", { class:"small", text:"Rozgrzewka może być mieszana: guma → bez ciężaru → ok. 50% dociążenia. Przy każdej serii wstępnej przycisk „guma / kg” przełącza sposób." }),
       el("h3", { text:"Ważne" }),
       el("ul", { class:"small" }, el("li", { text:"Rozgrzewka ma być lekka – nie męcz się przed seriami roboczymi." }),
-        el("li", { text:"Możesz zmienić ciężar w serii wstępnej ręcznie albo usunąć ją przyciskiem „− wstępna”." }),
+        el("li", { text:"Możesz zmienić ciężar w serii wstępnej ręcznie albo usunąć ją: „Zmień liczbę serii” → „− wstępna”." }),
         el("li", { text:"Nie wiesz, od czego zacząć? Zapytaj trenera." })),
       el("button", { class:"primary", style:"width:100%", onclick: close, text:"Rozumiem" })));
   document.body.append(box);
@@ -859,12 +833,9 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
   if (progSel[key] === ALL && mainIds.length < 2) progSel[key] = exIds[0];
   const cur = progSel[key];
   const exBase = exById(cur) || { id:cur };
-  const out = [el("div", { class:"card" }, el("h2", { text:title }),
-    el("div", { class:"grid3" },
-      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Treningi" }), el("span", { class:"v", text:sorted.length })),
-      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Z grupą" }), el("span", { class:"v", text:sorted.filter(l => !l.own).length })),
-      el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Śr. zmęczenie" }), el("span", { class:"v", text: avgF == null ? "–" : avgF.toLocaleString("pl-PL", { maximumFractionDigits:1 }) }))))];
-  { const lc = HZ.liftsCard(sorted); if (lc) out.push(lc); }
+  const out = [];   // chart first, "how much more" after it
+  const lifts = HZ.liftsCard(sorted);
+  const about = t => el("details", { class:"about" }, el("summary", { class:"small", text:"Co pokazuje ten wykres?" }), el("p", { class:"small muted", text:t }));
   const bands = S.config.bands || [], bw = Number(po.bw) > 0 ? Number(po.bw) : null, bwUse = bw || 75;
   const entries = cur === ALL ? [] : sorted.flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e0 => ({ l, e:HZ.workEntry(e0), raw:e0 }))).filter(x => x.e);
   const bwOf = id => HZ.isBwExercise(exById(id)) || all.some(e => e.exId === id && (e.type || "kg") === "band");
@@ -905,11 +876,12 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
       return el("button", { type:"button", class:"lift-chip " + (d > 0 ? "up" : d < 0 ? "down" : ""), onclick(){ progSel[key] = id; rerender(); } },
         el("b", { text:nameOf(id) }), el("span", { text:`${sgn(last[id], bwOf(id))} kg` }), el("small", { text: d ? `${d > 0 ? "+" : "−"}${fmtKg(Math.abs(d))} kg` + (first[id] > 0 && !bwOf(id) ? ` (${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) / first[id] * 100)}%)` : "") : "bez zmian" })); }));
     out.push(el("div", { class:"card" },
-      el("div", { class:"row between" }, el("h3", { text:"Wykres postępu" }), el("div", { style:"flex:1 1 180px;max-width:260px" }, sel)),
-      el("span", { class:"small muted", text:`Siła razem = suma siły z bojów głównych (${mainIds.map(nameOf).join(", ")}), bez masy ciała: przy podciąganiu i dipach liczy się dociążenie (+) albo pomoc gumy (−). Liczą się tylko ciężkie serie 1–5 powtórzeń. Bój, którego danego dnia nie było, liczy się z ostatniego wyniku.` }),
+      el("div", { class:"chart-head" }, el("h2", { text:"Wykres postępu" }), sel),
+      about(`Siła razem = suma siły z bojów głównych (${mainIds.map(nameOf).join(", ")}), bez masy ciała: przy podciąganiu i dipach liczy się dociążenie (+) albo pomoc gumy (−). Liczą się tylko ciężkie serie 1–5 powtórzeń. Bój, którego danego dnia nie było, liczy się z ostatniego wyniku.`),
       compareRow(ptsA, { type:"kg", noPct: mainIds.some(bwOf) }),
       ptsA.length ? HZ.lineChart(ptsA, { fmt:v => fmtKg(v) }) : el("p", { class:"muted", text:"Brak danych." }),
-      el("span", { class:"small muted", text:"Kliknij bój, żeby zobaczyć jego wykres:" }), chips));
+      el("span", { class:"small muted", text:"Stuknij bój, żeby zobaczyć jego wykres:" }), chips));
+    if (lifts) out.push(lifts);
     return out;
   }
   const metrics = weighted ? [["str", "Siła"], ["load", isBw ? "Ciężar / guma" : "Ciężar"], ["reps", "Powtórzenia"]] : [["reps", secs ? "Czas" : "Powtórzenia"]];
@@ -940,22 +912,24 @@ HZ.progressView = (logs, title, key, rerender, po = {}) => {
     : metric === "load" ? (isBw ? `Najcięższa seria w treningu. Słabsza guma, brak gumy i dociążenie = wykres w górę.${bwNote}` : "Najcięższa seria w treningu (kg).")
     : weighted ? "Najwięcej powtórzeń w serii na najcięższym ciężarze danego dnia. Gdy zmieniasz ciężar lub gumę, linia zaczyna się od nowa (▲ = cięższy), więc mniej powtórzeń na większym ciężarze to nie spadek."
     : secs ? "Najdłuższa seria (sekundy)." : "Powtórzenia łącznie w seriach roboczych.";
+  const rirCol = sorted.some(l => (l.entries || []).some(e => e.exId === cur && e.sets.some(x => x.rir != null)));
   const rows = [...sorted].reverse().flatMap(l => (l.entries || []).filter(e => e.exId === cur).map(e => el("tr", {},
     el("td", { text: fmtDate(l.date) + (l.own ? " (własny)" : "") }),
     el("td", { text: HZ.setsText(e, false) }),
-    el("td", { text: e.sets.filter(s => !s.warmup).map(s => s.rir ?? "–").join("/") }),
+    rirCol ? el("td", { text: e.sets.filter(s => !s.warmup).map(s => s.rir ?? "–").join("/") }) : null,
     el("td", { text: l.fatigue ?? "–" }))));
   const fmtY = metric === "reps" ? v => String(Math.round(v)) + (secs ? " s" : "") : v => sgn(v, isBw);
   out.push(el("div", { class:"card" },
-    el("div", { class:"row between" }, el("h3", { text:"Wykres postępu" }), el("div", { style:"flex:1 1 180px;max-width:260px" }, sel)),
+    el("div", { class:"chart-head" }, el("h2", { text:"Wykres postępu" }), sel),
     metrics.length > 1 ? el("div", { class:"modes", role:"group", "aria-label":"Co pokazać na wykresie" },
       metrics.map(([m, t]) => el("button", { type:"button", "aria-pressed":String(metric === m), onclick(){ progMetric[key] = m; rerender(); }, text:t }))) : null,
-    el("span", { class:"small muted", text:yLabel }),
+    about(yLabel),
     compareRow(pts, metric === "reps" ? { type:"reps", secs } : { type:"kg", noPct:isBw }),
     pts.length ? HZ.lineChart(pts, { fmt:fmtY }) : el("p", { class:"muted", text:"Brak danych." }),
-    el("div", { class:"tablewrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", { text:"Data" }), el("th", { text:"Serie" }), el("th", { text:"RIR" }), el("th", { text:"Zmęcz." }))),
-      el("tbody", {}, rows)))));
+    HZ.fold("tbl-" + key, `Wszystkie serie (${rows.length})`, "", () => el("div", { class:"tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { text:"Data" }), el("th", { text:"Serie" }), rirCol ? el("th", { text:"RIR" }) : null, el("th", { text:"Zmęcz." }))),
+      el("tbody", {}, rows))), rerender, { cls:"flat" })));
+  if (lifts) out.push(lifts);
   return out;
 };
 /* last vs previous vs first workout, for the selected exercise */
@@ -972,7 +946,7 @@ function compareRow(pts, ex){
   };
   const cls = (a, b) => { const d = a.seg != null && b.seg != null && a.seg !== b.seg ? a.seg - b.seg : a.y - b.y; return d > 0 ? "up" : d < 0 ? "down" : ""; };
   const tile = (label, a, b) => el("div", { class:"stat cmp " + cls(a, b) }, el("span", { class:"eyebrow", text:label }), el("span", { class:"v", style:"font-size:1.3rem", text:fmt(a, b) }), el("span", { class:"small muted", text:`${HZ.fmtDate(b.x)} → ${HZ.fmtDate(a.x)}` }));
-  return el("div", { class:"grid2" }, tile("Vs poprzedni trening", last, prev), tile("Od pierwszego treningu", last, first));
+  return el("div", { class:"grid2" }, tile("Od poprzedniego", last, prev), tile("Od pierwszego", last, first));
 }
 function niceStep(raw){ const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
 HZ.lineChart = (pts, { ticks, fmt }) => {
@@ -1183,10 +1157,10 @@ HZ.topSets = (logs, appr) => { const best = {};
 HZ.SEASONS = [{ n:1, from:"2026-10-02", to:"2026-12-04", podium:["Michał", "Przemek", "Łukasz S."], note:"3. miejsce: Łukasz S. – za start w zawodach na żywo." }];
 HZ.SEASON = { n:2, start:"2026-12-18" };
 HZ.seasonLabel = () => `Sezon ${HZ.SEASON.n}`;
-HZ.rankFull = (logs, appr, bw, birthYear, sex) => {
+HZ.rankFull = (logs, appr, bw, birthYear, sex, since = HZ.SEASON.start) => {
   // no body weight / sex entered: still ranked, with an estimate (average body weight, mean of both GL formulas), marked with *
   const est = !(bw > 0) || !HZ.GL[sex], bwUse = bw > 0 ? bw : sex === "K" ? 65 : sex === "M" ? 80 : 75;
-  const all = HZ.computeStats(logs, appr, { bw:bwUse, from:HZ.SEASON.start, season:true }), k = HZ.monthKey(), m = HZ.computeStats(logs, appr, { from:k + "-01", bw:bwUse });
+  const all = HZ.computeStats(logs, appr, { bw:bwUse, from:since, season:true }), k = HZ.monthKey(), m = HZ.computeStats(logs, appr, { from:k + "-01", bw:bwUse });
   const row = HZ.rankRow(all, bw), af = HZ.ageFactor(HZ.ageOf(birthYear));
   const coef = HZ.GL[sex] ? HZ.glCoef(bwUse, sex) : (HZ.glCoef(bwUse, "M") + HZ.glCoef(bwUse, "K")) / 2;
   // points: lifted load (body weight included for pull-ups/dips) × GL(sex, body weight) × age; body weight itself is never stored here
@@ -1354,11 +1328,10 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
     [...(mainIds.size ? [["main", "Razem"]] : []), ...tabIds.map(id => [id, HZ.exById(id).name])].map(([id, t]) => el("button", { type:"button", "data-ex":id, "aria-pressed":String(relEx === id),
       onclick(){ relEx = id; rerender(); }, text:t }))) : null;
   return [opts.message ? HZ.motivationBox(opts.message) : null, el("div", { class:"card" },
-      strengthView ? null : el("span", { class:"small muted", text: monthMode ? `📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Tabela całego sezonu jest w zakładce Sezon.` : "♾️ Ranking ogólny – wszystkie treningi od początku." }),
+      opts.plain || strengthView ? null : el("span", { class:"small muted", text: monthMode ? `📅 Ranking ${HZ.monthName().split(" ")[0]} – od 1. dnia miesiąca każdy zaczyna od zera. Tabela całego sezonu jest w zakładce Sezon.` : "♾️ Ranking ogólny – wszystkie treningi od początku." }),
       el("div", { class:"modes big", role:"group", "aria-label":"Rodzaj rankingu" },
         BOARDS.map(b => el("button", { type:"button", "aria-pressed":String(rankSort === b.key || (b.key === "rel" && (rankSort === "kg" || rankSort === "adj"))), onclick(){ rankSort = b.key === "rel" ? "adj" : b.key; rerender(); }, text:b.label }))),
       opts.relPrompt && strengthView ? opts.relPrompt : null,
-      strengthView && relEx === "main" ? el("p", { class:"small muted", text:"Razem = suma punktów z: " + [...mainIds].map(id => (HZ.exById(id) || {}).name).filter(Boolean).join(" + ") + ". Kto nie robił któregoś boju, dostaje za niego 0." }) : null,
       exSel, podium,
       me && me.place !== "–" ? el("p", { class:"small", text:`Twoje miejsce: ${me.place} z ${placed.filter(x => x.place !== "–").length}` }) : null),
     opts.afterPodium || null,
@@ -1370,10 +1343,10 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
           el("td", {}, typeof place === "number" && place <= 3 ? HZ.medal(place, true) : String(place)), el("td", {}, el("span", { class:"rk-name" }, HZ.avatar(r, "av av-sm"), el("span", { text:(r.name || "Uczestnik") + (r.hidden ? " (ukryty)" : "") }))),
           cols.map(([k,, f]) => el("td", { class: k === rankSort ? "on" : null, text:f(r) }))))))),
       null),
-    el("details", { class:"card how" }, el("summary", {}, el("span", { class:"how-ic", "aria-hidden":"true", text:"💡" }), el("b", { text: rankSort === "points" ? "Jak liczone są punkty regularności?" : rankSort === "progress" ? "Jak liczone są punkty postępu?" : strengthView ? "Jak liczone są punkty siły?" : "Jak liczone są punkty?" })),
+    el("details", { class:"card how" }, el("summary", {}, el("span", { class:"how-ic", "aria-hidden":"true", text:"💡" }), el("b", { text:"Jak liczone są punkty?" })),
       el("p", { class:"small muted", text: board ? board.desc + (rankSort === "kg" ? " Teraz posortowane po samym ciężarze." : "") : `Posortowano według: ${col[1]}. Kliknij nagłówek tabeli, aby zmienić.` }),
-      strengthView ? el("p", { class:"small muted", text:"* wynik szacunkowy – brak wpisanej wagi lub płci (liczony dla przeciętnej wagi); wpisz je w Konto, żeby był dokładny. Punkty siły: ciężar × współczynnik masy ciała i płci (IPF GL) × wiek – wymagają wpisanej wagi i płci (Konto). % MC: ciężar jako procent masy ciała; przy podciąganiu i dipach „MC +X%” = masa ciała + X% dociążenia. Ciężar: najlepszy ciężar roboczy (Razem: suma). Kliknij nagłówek kolumny, żeby zmienić sortowanie." }) :
-el("p", { class:"small muted", text:`Punkty: za regularność (trening z grupą + seria piątków z rzędu). Postęp: punkt za każde pobicie siebie w boju głównym (większy ciężar, słabsza guma albo więcej powtórzeń na najwyższym ciężarze); przy remisie decyduje % wzrostu siły. Seria: piątki z rzędu. Tonaż: ciężar × powtórzenia. Kliknij nagłówek kolumny, żeby zmienić sortowanie.` }))];
+      strengthView ? el("p", { class:"small muted", text:"„Razem” = suma z: " + [...mainIds].map(id => (HZ.exById(id) || {}).name).filter(Boolean).join(", ") + ". Kto nie robił któregoś boju, ma za niego 0. Gwiazdka (*) = wynik szacunkowy, bo brakuje masy ciała lub płci (uzupełnisz w Konto). „MC +27%” = masa ciała + 27% dociążenia." }) : null,
+      el("p", { class:"small muted", text:"Stuknij nagłówek kolumny, żeby posortować tabelę inaczej. Stuknij osobę, żeby zobaczyć jej profil." }))];
 };
 
 /* individual stats card (client: Postępy; trainer: client history) */
@@ -1402,32 +1375,35 @@ HZ.liftsCard = (logs, title = "Ile więcej podnosisz") => {
         el("span", { class:"small muted", text: r.n > 1 ? `start ${kg(r.first)} × ${r.firstReps} (${HZ.fmtDate(r.firstDate)}) → rekord ${kg(r.best)} × ${r.bestReps} (${HZ.fmtDate(r.bestDate)})` : `pierwszy wynik: ${kg(r.best)} × ${r.bestReps}` })),
       el("span", { class:"gain" + (d > 0 ? " up" : ""), text: r.n < 2 ? "start" : d > 0 ? `+${HZ.fmtKg(d)} kg` + (pct != null && !bw ? ` · +${pct}%` : "") : "bez zmian" })); };
   return el("div", { class:"card" }, el("h2", { text:title }),
-    el("p", { class:"small muted", text:"Najcięższa seria robocza: pierwszy zapisany trening w porównaniu z najlepszym." }),
-    main.length ? el("div", { class:"stack", style:"gap:6px" }, el("h3", { text:"Boje" }), el("div", { class:"list" }, main.map(line))) : null,
+    el("p", { class:"small muted", text:"Najcięższa seria: pierwszy trening → najlepszy." }),
+    main.length ? el("div", { class:"list" }, main.map(line)) : null,
     acc.length ? el("details", { open: main.length ? null : true }, el("summary", { text:`Akcesoria (${acc.length})` }), el("div", { class:"list", style:"margin-top:6px" }, acc.map(line))) : null);
 };
-HZ.personalStats = (logs, title, appr = {}) => {
+HZ.personalStats = (logs, title, appr = {}, rerender = () => {}, key = "me") => {
   const st = HZ.computeStats(logs, appr);
   const tile = (label, value, sub) => el("div", { class:"stat" }, el("span", { class:"eyebrow", text:label }), el("span", { class:"v", text:value }), sub ? el("span", { class:"small muted", text:sub }) : null);
+  const row = (label, value) => el("div", { class:"row between" }, el("span", { text:label }), el("b", { class:"num", style:"font-size:1.1rem", text:value }));
   const recs = [...st.records].sort((a,b) => (a.name || "").localeCompare(b.name || "", "pl"));
-  return el("div", { class:"card" },
+  const fat = logs.filter(l => l.fatigue != null), own = logs.filter(l => l.own).length;
+  return [el("div", { class:"card" },
     el("h2", { text:title }),
     el("div", { class:"grid3" },
-      tile("Treningi z grupą", st.workouts, st.attendancePct == null ? null : `${st.attendancePct}% obecności (${st.attendedN} z ${st.possibleN} od Twojego pierwszego treningu)`),
-      tile("Seria", st.streak, `najdłuższa: ${st.longest}`),
-      tile("Rekordy", st.prs, (st.repPrs ? `+${st.repPrs} w powt. · ` : "") + (st.progress == null ? "" : `progres ${st.progress > 0 ? "+" : ""}${st.progress}%`) || null),
-      tile("Pkt ogólne", st.points),
-      tile("Pkt siłowe", st.strength),
-      tile("Tonaż", fmtVol(st.volume))),
-    st.calibrating.length ? el("div", { class:"notice small" }, el("b", { text:"🎯 Kalibracja (szukasz ciężaru): " }),
-      st.calibrating.map(x => `${x.name} ${x.n}/${HZ.CALIB}`).join(", "), `. Pierwsze ${HZ.CALIB} treningi z ćwiczeniem nie dają rekordów – najlepszy z nich to Twój punkt startu.`) : null,
-    st.pending.length ? el("div", { class:"notice small" }, el("b", { text:"Czeka na zatwierdzenie trenera: " }),
-      st.pending.map(x => `${x.name} ${x.to === 0 ? "bez ciężaru" : HZ.fmtKg(x.to) + " kg"} × ${x.reps} (${HZ.fmtDate(x.date)})`).join(", "), ". Po zatwierdzeniu wejdzie do rekordów i rankingu.") : null,
-    recs.length ? el("div", { class:"stack", style:"gap:4px" }, el("h3", { text:"Rekordy osobiste" }),
-      el("div", { class:"list" }, recs.map(r => el("div", { class:"row between", style:"flex-wrap:nowrap" },
-        el("span", { style:"min-width:0", text: r.name + (st.records.filter(x => x.exId === r.exId).length > 1 ? ` (${HZ.MODE_LABEL[r.type].toLowerCase()})` : "") }),
-        el("span", { class:"num", style:"font-size:1.1rem;font-weight:600;white-space:nowrap", text:r.label }),
-        el("span", { class:"small muted", style:"white-space:nowrap", text:HZ.fmtDate(r.date) }))))) : null);
+      tile("Treningi", st.workouts, st.attendancePct == null ? null : `obecność ${st.attendancePct}%`),
+      tile("Z rzędu 🔥", st.streak, `najwięcej: ${st.longest}`),
+      tile("Rekordy", st.prs, st.progress > 0 ? `siła +${String(st.progress).replace(".", ",")}%` : null)),
+    st.calibrating.length ? el("p", { class:"small muted", text:`🎯 Szukasz jeszcze ciężaru: ${st.calibrating.map(x => x.name).join(", ")}. Pierwszy trening z ćwiczeniem to punkt startu.` }) : null,
+    st.pending.length ? el("p", { class:"small muted", text:`⏳ ${st.pending.length} ${HZ.plural(st.pending.length, "wynik czeka", "wyniki czekają", "wyników czeka")} na zatwierdzenie trenera. Potem wejdą do rekordów i rankingu.` }) : null),
+    recs.length ? HZ.fold("recs-" + key, "Rekordy osobiste", `${recs.length} ${HZ.plural(recs.length, "ćwiczenie", "ćwiczenia", "ćwiczeń")}`, () => el("div", { class:"list" }, recs.map(r => el("div", { class:"rec-row" },
+        el("span", { text: r.name + (st.records.filter(x => x.exId === r.exId).length > 1 ? ` (${HZ.MODE_LABEL[r.type].toLowerCase()})` : "") }),
+        el("b", { class:"num", text:r.label }),
+        el("span", { class:"small muted", text:HZ.fmtDate(r.date) })))), rerender) : null,
+    HZ.fold("more-" + key, "Więcej liczb", "tonaż, zmęczenie, punkty", () => el("div", { class:"list" },
+      st.attendancePct == null ? null : row("Obecność od pierwszego treningu", `${st.attendedN} z ${st.possibleN}`),
+      own ? row("Treningi własne", String(own)) : null,
+      row("Tonaż (ciężar × powtórzenia)", fmtVol(st.volume)),
+      row("Średnie zmęczenie", fat.length ? (fat.reduce((a, l) => a + l.fatigue, 0) / fat.length).toLocaleString("pl-PL", { maximumFractionDigits:1 }) + " / 10" : "–"),
+      row("Punkty za obecność", String(st.points)), row("Punkty za plan i siłę", String(st.strength)),
+      st.repPrs ? row("Rekordy w powtórzeniach", String(st.repPrs)) : null), rerender)];
 };
 
 /* ---------- auth screens ---------- */
@@ -1740,7 +1716,7 @@ HZ.freezeChampions = async ({ users, logs, appr, hidden }) => {
       const end = nextMonth(k) + "-01", rows = [];
       for (const c of clients){ const mine = logs.filter(l => l.user_id === c.id && (l.date || "") < end); if (!mine.some(l => (l.date || "").startsWith(k))) continue;
         const bw = c.consent.health ? c.bodyweight : null, bwUse = bw > 0 ? bw : c.sex === "K" ? 65 : c.sex === "M" ? 80 : 75;
-        const m = HZ.computeStats(mine, appr || {}, { from:k + "-01", to:end, bw:bwUse }), full = HZ.rankFull(mine, appr || {}, bw, c.birthYear, c.sex);
+        const m = HZ.computeStats(mine, appr || {}, { from:k + "-01", to:end, bw:bwUse }), full = HZ.rankFull(mine, appr || {}, bw, c.birthYear, c.sex, end > HZ.SEASON.start ? HZ.SEASON.start : null);   // months before the current season: whole history up to that month
         rows.push({ id:c.id, name:c.name || "", points:m.points || 0, adj:(full.sc && full.sc.main) || 0, beats:m.beats || 0, pct:Math.max(0, m.progress || 0) }); }
       const top = (val, fmt, raw) => { const best = Math.max(0, ...rows.map(val)); return best > 0 ? rows.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name, v:fmt(r), n:raw(r) })) : []; };
       const w = { points: top(r => r.points, r => `${r.points} pkt`, r => r.points), adj: top(r => r.adj, r => `${r.adj} pkt siły`, r => r.adj),
@@ -1843,8 +1819,8 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
   /* same mini podium as "królują" in the ranking, in blue: the fight for this month's crowns */
   const liveCard = liveDoc ? HZ.monthCrown(rows, meId, null, { cls:"fight", head: Mon => `${Mon} · walcz o talerze` }) : null;
   const sc = null;   // season winners card hidden (everyone knows them)
-  if (!months.length) return [sc, board0, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true" }, HZ.plates(undefined, 34)),
-    el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Tabela uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
+  if (!months.length) return [el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true" }, HZ.plates(undefined, 34)),
+    el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Lista uzupełnia się sama na początku nowego miesiąca." }))];
   const now = months[0];
   const kings = HZ.winnersCard({ force:true, users, noClose:true, title: now.id === HZ.prevMonthKey() ? `Zwycięzcy – ${HZ.monthName(now.id).split(" ")[0]}` : `Ostatni zwycięzcy – ${HZ.monthName(now.id)}` });
   const medal = i => i < 3 ? HZ.medal(i + 1, true) : el("span", { class:"fame-pl", text:String(i + 1) });
@@ -1860,8 +1836,22 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
         CATS.map(([k, ico, label]) => { const ws = (d.w || {})[k] || []; return el("div", { class:"hof-row" }, el("span", { class:"hof-cat", title:label, text:ico }),
           ws.length ? el("span", { class:"hof-w" }, ws.map(x => el("span", { class:"hof-p tap" + (x.id === meId ? " me" : ""), ...open(x) }, av(x), el("b", { text:x.name })))) : el("span", { class:"muted small", text:"–" }),
           el("span", { class:"small muted hof-v", text: ws[0] ? ws[0].v : "" })); }))))));
-  return [sc, board0, liveCard, kings, board];
+  return [kings, board];
 };
+})();
+
+/* ---------- one ranking page: this month / season / winners (+ the trainer's own tab) ---------- */
+(function(){
+const { el } = HZ, S = HZ.S; let tab = "month";
+HZ.rankTab = k => { tab = k; };
+HZ.rankPage = (o) => { const { rows, users, meId, rerender } = o, mon = HZ.monthName().split(" ")[0];
+  const tabs = [["month", mon[0].toUpperCase() + mon.slice(1)], ["season", HZ.seasonLabel()], ["winners", "Zwycięzcy"], ...(o.trainer ? [["trainer", "Dla trenera"]] : [])];
+  if (!tabs.some(t => t[0] === tab)) tab = "month";
+  const sw = el("div", { class:"subtabs", role:"group", "aria-label":"Który ranking" }, tabs.map(([k, t]) => el("button", { type:"button", "aria-pressed":String(tab === k), onclick(){ tab = k; rerender(); }, text:t })));
+  if (tab === "season"){ const [y, m, d] = HZ.SEASON.start.split("-"); return [sw, el("p", { class:"small muted sub-lead", text:`Wszystkie treningi od ${d}.${m}.${y}.` }), HZ.allTimeBoard(rows, meId, users, { switchable:true, rerender })]; }
+  if (tab === "winners") return [sw, el("p", { class:"small muted sub-lead", text:"Najlepsi w każdym miesiącu dostają talerz przy zdjęciu: niebieski za regularność, czerwony za siłę, żółty za postęp." }), ...HZ.hallPage(users, meId, rows, rerender), meId && !o.noCase ? HZ.trophyCase(meId) : null];
+  if (tab === "trainer") return [sw, ...o.trainer()];
+  return [sw, el("p", { class:"small muted sub-lead", text:"Od 1. dnia miesiąca każdy zaczyna od zera." }), ...HZ.rankingView(rows, meId, rerender, { ...o.view, plain:true })]; };
 })();
 
 /* ---------- streak (🔥 classes in a row) – visible chip ---------- */
@@ -1874,6 +1864,9 @@ HZ.streakChip = (logs, opts = {}) => {
     HZ.el("div", { class:"stack", style:"gap:0;min-width:0" }, HZ.el("b", { text: n ? `${n} ${HZ.plural(n, "trening", "treningi", "treningów")} z rzędu` : "Brak serii" }), HZ.el("span", { class:"small", text:txt })),
     st.longest > n ? HZ.el("span", { class:"st-best small", text:`rekord: ${st.longest}` }) : null);
 };
+
+HZ.streakPill = logs => { const st = HZ.computeStats(logs || []), n = st.streak || 0;
+  return HZ.el("span", { class:"st-pill" + (n ? "" : " zero"), role:"status", title:`Najdłużej: ${st.longest || 0}`, "aria-label":`${n} ${HZ.plural(n, "trening", "treningi", "treningów")} z rzędu` }, HZ.el("b", { text:`🔥 ${n}` }), HZ.el("span", { text:"z rzędu" })); };
 
 /* ---------- participant profile (tap a name): short stats others can see ---------- */
 (function(){
@@ -1923,9 +1916,9 @@ const avOf = (users, x, cls = "av") => HZ.avatar({ ...(users[x.id] || {}), ...x,
 let atSort = "points";   // all-time board metric (Sława): points = regularność, adj = siła, progress = postęp
 HZ.allTimeBoard = (rows, meId, users = {}, opts = {}) => {
   const k = opts.switchable ? atSort : "points";
-  const M = { points:{ t:`Regularność · ${HZ.seasonLabel()}`, sub:"Najważniejsza tabela klubu – każdy trening w sezonie i serie 🔥", val:r => r.points || 0, show:r => String(r.points || 0), meta:r => `${r.workouts || 0} tr. · 🔥 ${r.longest || r.streak || 0}` },
-    adj:{ t:`Siła · ${HZ.seasonLabel()}`, sub:"Najlepszy wynik w sezonie z bojów głównych (masa ciała, płeć i wiek wyrównane)", val:r => (r.sc && r.sc.main) || 0, show:r => `${r.sc.main}${r.sc.est ? "*" : ""}`, meta:r => `${r.workouts || 0} tr.` },
-    progress:{ t:`Postęp · ${HZ.seasonLabel()}`, sub:"Ile razy w sezonie pobiłeś swój najlepszy wynik (liczy się cała historia, bez kalibracji); remis rozstrzyga % wzrostu", val:r => (r.prs || 0) * 1000 + Math.max(0, Math.min(999, r.progress || 0)), show:r => `${r.prs || 0}`, meta:r => r.progress > 0 ? `+${String(r.progress).replace(".", ",")}%` : "" } }[k];
+  const M = { points:{ t:`Regularność · ${HZ.seasonLabel()}`, sub:"Punkty za każdy trening i bonus za treningi z rzędu 🔥", val:r => r.points || 0, show:r => String(r.points || 0), meta:r => `${r.workouts || 0} tr. · 🔥 ${r.longest || r.streak || 0}` },
+    adj:{ t:`Siła · ${HZ.seasonLabel()}`, sub:"Najlepsze wyniki z bojów głównych, wyrównane o masę ciała, płeć i wiek", val:r => (r.sc && r.sc.main) || 0, show:r => `${r.sc.main}${r.sc.est ? "*" : ""}`, meta:r => `${r.workouts || 0} tr.` },
+    progress:{ t:`Postęp · ${HZ.seasonLabel()}`, sub:"Ile razy pobiłeś/-aś swój rekord. Przy remisie decyduje % wzrostu", val:r => (r.prs || 0) * 1000 + Math.max(0, Math.min(999, r.progress || 0)), show:r => `${r.prs || 0}`, meta:r => r.progress > 0 ? `+${String(r.progress).replace(".", ",")}%` : "" } }[k];
   const vis = (rows || []).filter(r => !r.hidden && M.val(r) > 0).sort((a, b) => M.val(b) - M.val(a) || (b.workouts || 0) - (a.workouts || 0));
   if (!vis.length && !opts.switchable) return null; const lim = opts.limit || 10, place = r => 1 + vis.filter(x => M.val(x) > M.val(r)).length;
   const me = meId ? vis.find(r => r.id === meId) : null, list = vis.slice(0, lim);
