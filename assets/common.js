@@ -1832,7 +1832,7 @@ HZ.hallPage = (users = {}, meId = null, rows = null, rerender = null) => { if (r
   const liveDoc = rows ? HZ.liveChampDoc(rows) : null, mon = HZ.monthName().split(" ")[0];
   /* same mini podium as "królują" in the ranking, in blue: the fight for this month's crowns */
   const liveCard = liveDoc ? HZ.monthCrown(rows, meId, null, { cls:"fight", head: Mon => `${Mon} · walcz o talerze` }) : null;
-  const sc = HZ.seasonCard(rows || Object.values(users));
+  const sc = null;   // season winners card hidden (everyone knows them)
   if (!months.length) return [sc, board0, liveCard, liveCard ? null : el("div", { class:"card fame-empty" }, el("span", { class:"fame-big", "aria-hidden":"true" }, HZ.plates(undefined, 34)),
     el("b", { text:"Pierwsi zwycięzcy pojawią się po zakończeniu miesiąca" }), el("span", { class:"small muted", text:"Tabela uzupełnia się sama, gdy trener otworzy panel w nowym miesiącu. Zajrzyj do rankingu, kto teraz prowadzi." }))];
   const now = months[0];
