@@ -241,7 +241,7 @@ HZ.setTheme = patch => { const t = { ...HZ.getTheme(), ...patch }; try { localSt
 try { HZ.applyTheme(); if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", HZ.applyTheme); } catch(e){}
 
 /* ---------- automatic update: when a newer version is published, every open app reloads itself ---------- */
-HZ.APP_V = "202612241600";
+HZ.APP_V = "202612241630";
 HZ.checkUpdate = async () => { try {
   const r = await fetch("version.json?t=" + Date.now(), { cache:"no-store" }); if (!r.ok) return;
   const { v } = await r.json(); if (!v || v === HZ.APP_V) return;
@@ -996,6 +996,7 @@ HZ.streakBonus = n => n >= 2 ? Math.min(n - 1, HZ.POINTS.streakMax) * HZ.POINTS.
 /* Postęp points (balanced, so steady work counts even without a record every week):
    weight record 5 (only credible or trainer-approved), rep record at the best weight 2, training with the plan done 3, + progress % (max 30) */
 HZ.PTS = { pr:5, repPr:2, plan:3, progressCap:30 };
+HZ.PROG_FROM = "2027-01-01";   // from this day: Postęp counts reps in total (5/4/4 → 5/5/5) and plates rotate
 HZ.CALIB = 1;   // the first session only sets the starting point
 HZ.STEP_CAP = 5;   // Postęp: max +5% counted per further session with an exercise (finding the weight can't win the table)
 /* estimated one-rep max (Epley); reps above 12 are capped because the estimate gets unreliable */
@@ -1029,7 +1030,7 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
   const best = {}, bestReps = {}, bestLoad = {}, first = {}, records = {}, bests = {}, pending = [], nSess = {}, bestsIn = {}, bandIn = {};
   const ref = opts.bw > 0 ? opts.bw : 75;   // body weight used for pull-ups/dips (75 kg if unknown – it's only compared with the same person)
   const pS = {}, pFirst = {}, pBest = {}, pBefore = {}, pIn = {}, pnIn = {}, pFirstIn = {};
-  const bTop = {}, bReps = {}, bCount = {};   // "pobicia": per exercise – heaviest effective load so far, best reps on each load, how many times the person beat themselves (in the period)
+  const bTop = {}, bReps = {}, bSets = {}, bCount = {};   // "pobicia": per exercise – heaviest effective load so far, best reps on each load, how many times the person beat themselves (in the period)
   let prs = 0, repPrs = 0, volume = 0, strength = 0;
   const since = opts.approveSince !== undefined ? opts.approveSince : HZ.apprOpts().approveSince;
   for (const l of sorted){
@@ -1075,7 +1076,11 @@ HZ.computeStats = (logs, appr = {}, opts = {}) => {
           if (t === "kg"){ eff = (bwEx ? ref : 0) + top; rp = reps; }
           else { const ld = HZ.workLoad(e), bb = S.config.bands.find(b => b.id === ld); eff = Math.max(1, ref - (ld === "none" || !bb ? 0 : HZ.bandKgMid(bb))); rp = reps; }
           eff = Math.round(eff * 10) / 10; const rk = id + "|" + eff;
-          if (bTop[id] != null && (eff > bTop[id] || (eff === bTop[id] && rp > (bReps[rk] || 0))) && here) bCount[id] = (bCount[id] || 0) + 1;
+          // reps of the sets done with that load (best first); compared on the planned number of sets, so extra sets don't give a point
+          const ldW = t === "kg" ? top : HZ.workLoad(e), cur = { n:e.targetSets || e.sets.length, r:done.filter(x => t === "kg" ? (Number(x.load) || 0) === ldW : x.load === ldW).map(x => x.reps || 0).sort((a, b) => b - a) };
+          const moreReps = (l.date || "") >= HZ.PROG_FROM ? (bSets[rk] || []).every(o => { const n = Math.min(cur.n, o.n), sum = r => r.slice(0, n).reduce((a, v) => a + v, 0); return sum(cur.r) > sum(o.r); }) : rp > (bReps[rk] || 0);
+          (bSets[rk] = bSets[rk] || []).push(cur);
+          if (bTop[id] != null && (eff > bTop[id] || (eff === bTop[id] && moreReps)) && here) bCount[id] = (bCount[id] || 0) + 1;
           bTop[id] = Math.max(bTop[id] ?? 0, eff); bReps[rk] = Math.max(bReps[rk] || 0, rp); }
         if (cv > 0){ const id = e.exId; pS[id] = (pS[id] || 0) + 1; if (pFirst[id] == null) pFirst[id] = cv; pBest[id] = Math.max(pBest[id] || 0, cv);
           if (from){ if ((l.date || "") >= from){ pnIn[id] = (pnIn[id] || 0) + 1; if (pFirstIn[id] == null) pFirstIn[id] = cv; pIn[id] = Math.max(pIn[id] || 0, cv); }
@@ -1208,7 +1213,7 @@ const RANK_COLS = [
 const BOARDS = [
   { key:"points", label:"Regularność", desc:`Za regularność, nie za ciężar: ${HZ.POINTS.workout} pkt za każdy trening z grupą + bonus za serię 🔥: drugi trening z rzędu +1, trzeci +2, czwarty +3… aż do +${HZ.POINTS.streakMax} za każdy trening od ${HZ.POINTS.streakMax + 1}. z rzędu. Dzięki temu regularne chodzenie wygrywa z chodzeniem zrywami. Opuszczony trening zeruje serię. Frekwencja „X z Y” = ile treningów zaliczyłeś z tych, które były w tym miesiącu od Twojego pierwszego.` },
   { key:"rel", label:"Siła", desc:"Punkty siły = podniesiony ciężar × współczynnik masy ciała i płci (IPF GL, jak w trójboju) × mnożnik wieku. Przy podciąganiu i dipach liczy się masa ciała + dociążenie (na gumie: minus pomoc gumy). Dzięki temu lżejsi, cięższi, kobiety, mężczyźni i starsi rywalizują na równych zasadach. „Razem” to suma z bojów głównych, więc wygrywa najbardziej wszechstronny. Wagę, wiek i płeć widzi tylko zawodnik i trener." },
-  { key:"progress", label:"Postęp", desc:"Punkt za każde pobicie samego siebie w boju głównym: większy ciężar (albo słabsza guma) niż kiedykolwiek wcześniej albo więcej powtórzeń na swoim najwyższym ciężarze. Wielkość skoku nie ma znaczenia – +2,5 kg liczy się tak samo jak +10 kg – więc wygrywa ten, kto najczęściej robi krok do przodu, a nie ten, kto zaczynał najniżej. Przy remisie decyduje procent wzrostu siły (pokazany obok). Pierwszy trening z ćwiczeniem to punkt wyjścia. Miesięczny: pobicia z tego miesiąca. Duże skoki liczą się po zatwierdzeniu przez trenera." }
+  { key:"progress", label:"Postęp", desc:"Punkt za każde pobicie samego siebie w boju głównym: większy ciężar (albo słabsza guma) niż kiedykolwiek wcześniej albo więcej powtórzeń na swoim najwyższym ciężarze (od stycznia 2027 liczą się powtórzenia łącznie, więc 5/4/4 → 5/5/5 to też punkt). Wielkość skoku nie ma znaczenia – +2,5 kg liczy się tak samo jak +10 kg – więc wygrywa ten, kto najczęściej robi krok do przodu, a nie ten, kto zaczynał najniżej. Przy remisie decyduje procent wzrostu siły (pokazany obok). Pierwszy trening z ćwiczeniem to punkt wyjścia. Miesięczny: pobicia z tego miesiąca. Duże skoki liczą się po zatwierdzeniu przez trenera." }
 ];
 let rankSort = "points", relEx = null; const rankPeriod = "month";   // the ranking is monthly only; all-time lives in the Galeria sław
 HZ.rankMonth = (key = "points") => { rankSort = key; if (key === "adj") relEx = "main"; };
@@ -1254,7 +1259,7 @@ HZ.monthCrown = (rows, meId, onOpen, o = {}) => { const CATS_L = { points:"Regul
     { key:"points", ico:"📅", label:"Regularność", val:r => mine(r).points || 0, txt:v => `${v} pkt` },
     { key:"adj", ico:"💪", label:"Siła", val:r => (r.sc && r.sc.main) || 0, txt:v => `${HZ.fmtKg(v)} pkt` },
     { key:"progress", ico:"📈", label:"Postęp", val:r => mine(r).prs > 0 ? mine(r).prs * 1000 + Math.max(0, Math.min(999, mine(r).progress || 0)) : 0, txt:v => `${Math.floor(v / 1000)} pkt` }
-  ].map(c => { const best = Math.max(0, ...vis.map(c.val)); return { ...c, best, kings: best > 0 ? vis.filter(r => c.val(r) === best).sort((a, b) => (a.name || "").localeCompare(b.name || "", "pl")) : [] }; });
+  ].map(c => { const race = HZ.plateRace(vis, c.key, c.val), best = Math.max(0, ...race.map(c.val)); return { ...c, best, kings: best > 0 ? race.filter(r => c.val(r) === best).sort((a, b) => (a.name || "").localeCompare(b.name || "", "pl")) : [] }; });
   const mon = HZ.monthName(k).split(" ")[0], Mon = mon[0].toUpperCase() + mon.slice(1);
   const open = key => onOpen ? e => { e.stopPropagation(); onOpen(key); } : null;
   const live = cats.filter(c => c.kings.length);
@@ -1262,7 +1267,7 @@ HZ.monthCrown = (rows, meId, onOpen, o = {}) => { const CATS_L = { points:"Regul
     el("div", { class:"crown-txt" }, el("span", { class:"eyebrow", text:`${Mon} · talerze do wzięcia` }), el("span", { class:"small", text:`Pierwszy trening w tym miesiącu daje ${HZ.POINTS.workout} pkt.` })));
   const who = ks => ks.length === 1 ? ks[0].name : ks.length === 2 ? `${ks[0].name} & ${ks[1].name}` : `${ks[0].name} +${ks.length - 1}`;
   return el("div", { class:"crown pod-crown" + (o.cls ? " " + o.cls : "") },
-    el("span", { class:"eyebrow crown-head", text: o.head ? o.head(Mon) : `${Mon} · prowadzą` }),
+    el("span", { class:"eyebrow crown-head", text: o.head ? o.head(Mon) : k >= HZ.PROG_FROM.slice(0, 7) ? `${Mon} · walka o talerze` : `${Mon} · prowadzą` }),
     el("div", { class:"cpods" }, cats.map(c => { const ks = c.kings, shown = ks.slice(0, 3);
       const label = (CATS_L[c.key] || c.label), tap = ks.length ? e => { e.stopPropagation(); HZ.profileSheet(ks[0], { plate:c.key, caption:`${Mon} · prowadzi · ${label} · ${c.txt(c.best)}` }); } : open(c.key);
       return el("button", { type:"button", class:"cpod" + (ks.length ? "" : " empty"), onclick: tap,
@@ -1340,7 +1345,9 @@ HZ.rankingView = (rows, meId, rerender, opts = {}) => { HZ.profileRows = rows ||
         BOARDS.map(b => el("button", { type:"button", "aria-pressed":String(rankSort === b.key || (b.key === "rel" && (rankSort === "kg" || rankSort === "adj"))), onclick(){ rankSort = b.key === "rel" ? "adj" : b.key; rerender(); }, text:b.label }))),
       opts.relPrompt && strengthView ? opts.relPrompt : null,
       exSel, podium,
-      me && me.place !== "–" ? el("p", { class:"small", text:`Twoje miejsce: ${me.place} z ${placed.filter(x => x.place !== "–").length}` }) : null),
+      me && me.place !== "–" ? el("p", { class:"small", text:`Twoje miejsce: ${me.place} z ${placed.filter(x => x.place !== "–").length}` }) : null,
+      (() => { const cat = strengthView ? "adj" : rankSort; if (!monthMode || !["points", "adj", "progress"].includes(cat) || (strengthView && relEx && relEx !== "main")) return null;
+        const h = HZ.plateHolders(cat, mk), names = vis.filter(r => h.includes(r.id)).map(r => r.name); return names.length ? el("p", { class:"small muted", text:`🔄 ${names.join(", ")} ${names.length > 1 ? "mają" : "ma"} ten talerz z zeszłego miesiąca, więc teraz powalczą o niego pozostali.` }) : null; })()),
     opts.afterPodium || null,
     el("div", { class:"card" }, el("h3", { text: strengthView ? "Tabela" : monthMode ? `Tabela – ${HZ.monthName(mk)}` : "Tabela – cały czas" }),
       el("div", { class:"tablewrap" }, el("table", { class:"rank" },
@@ -1708,6 +1715,9 @@ const nextMonth = k => { const [y, m] = k.split("-").map(Number); return m === 1
 const prevMonth = k => { const [y, m] = k.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; };
 HZ.prevMonthKey = () => prevMonth(HZ.monthKey());
 S.champs = S.champs || [];
+/* rotating plates: last month's holder can't win the same plate again (from HZ.PROG_FROM); the table itself stays as it is */
+HZ.plateHolders = (cat, k = HZ.monthKey()) => { if (k < HZ.PROG_FROM.slice(0, 7)) return []; const d = S.champs.find(c => c.id === prevMonth(k)); return ((d && (d.w || {})[cat]) || []).map(x => x.id); };
+HZ.plateRace = (rows, cat, val, k) => { const h = HZ.plateHolders(cat, k), free = rows.filter(r => !h.includes(r.id)); return free.some(r => val(r) > 0) ? free : rows; };
 /* the month that is "crowned" right now = last month (crowns stay for the whole next month) */
 HZ.crownsNow = () => { const d = S.champs.find(c => c.id === HZ.prevMonthKey()); return d || null; };
 HZ.champKeys = id => { const d = HZ.crownsNow(); if (!d || !id) return []; return CATS.filter(([k]) => ((d.w || {})[k] || []).some(x => x.id === id)).map(c => c[0]); };
@@ -1725,9 +1735,9 @@ HZ.freezeChampions = async ({ users, logs, appr, hidden }) => {
         const bw = c.consent.health ? c.bodyweight : null, bwUse = bw > 0 ? bw : c.sex === "K" ? 65 : c.sex === "M" ? 80 : 75;
         const m = HZ.computeStats(mine, appr || {}, { from:k + "-01", to:end, bw:bwUse }), full = HZ.rankFull(mine, appr || {}, bw, c.birthYear, c.sex, end > HZ.SEASON.start ? HZ.SEASON.start : null);   // months before the current season: whole history up to that month
         rows.push({ id:c.id, name:c.name || "", points:m.points || 0, adj:(full.sc && full.sc.main) || 0, beats:m.beats || 0, pct:Math.max(0, m.progress || 0) }); }
-      const top = (val, fmt, raw) => { const best = Math.max(0, ...rows.map(val)); return best > 0 ? rows.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name, v:fmt(r), n:raw(r) })) : []; };
-      const w = { points: top(r => r.points, r => `${r.points} pkt`, r => r.points), adj: top(r => r.adj, r => `${r.adj} pkt siły`, r => r.adj),
-        progress: top(r => r.beats * 1000 + Math.min(999, r.pct), r => `${r.beats} ${HZ.plural(r.beats, "pobicie", "pobicia", "pobić")}` + (r.pct ? ` · +${String(r.pct).replace(".", ",")}%` : ""), r => r.beats) };
+      const top = (cat, val, fmt, raw) => { const race = HZ.plateRace(rows, cat, val, k), best = Math.max(0, ...race.map(val)); return best > 0 ? race.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name, v:fmt(r), n:raw(r) })) : []; };
+      const w = { points: top("points", r => r.points, r => `${r.points} pkt`, r => r.points), adj: top("adj", r => r.adj, r => `${r.adj} pkt siły`, r => r.adj),
+        progress: top("progress", r => r.beats * 1000 + Math.min(999, r.pct), r => `${r.beats} ${HZ.plural(r.beats, "pobicie", "pobicia", "pobić")}` + (r.pct ? ` · +${String(r.pct).replace(".", ",")}%` : ""), r => r.beats) };
       const doc = { k, w, at:new Date().toISOString() }; const r = await HZ.api.saveChampions(k, doc);
       if (!r.error){ S.champs.push({ id:k, ...doc }); saved++; } else { HZ.champErr = r.error; break; } }
     k = nextMonth(k); }
@@ -1785,10 +1795,10 @@ HZ.badgeList = logs => { const list = baseBadges(logs), uid = (logs.find(l => l.
 const { el } = HZ, S = HZ.S, CATS = HZ.CHAMP_CATS;
 /* current month, live: who would get the crowns if the month ended today (from the ranking rows) */
 HZ.liveChampDoc = rows => { const k = HZ.monthKey(), mm = r => r.m && r.m.k === k ? r.m : {}, vis = (rows || []).filter(r => !r.hidden);
-  const top = (val, fmt) => { const best = Math.max(0, ...vis.map(val)); return best > 0 ? vis.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name || "", v:fmt(r) })) : []; };
-  return { id:k, live:true, w:{ points: top(r => mm(r).points || 0, r => `${mm(r).points} pkt`),
-    adj: top(r => (r.sc && r.sc.main) || 0, r => `${r.sc.main} pkt siły`),
-    progress: top(r => (mm(r).prs || 0) * 1000 + Math.max(0, Math.min(999, mm(r).progress || 0)), r => `${mm(r).prs || 0} ${HZ.plural(mm(r).prs || 0, "pobicie", "pobicia", "pobić")}` + (mm(r).progress > 0 ? ` · +${String(mm(r).progress).replace(".", ",")}%` : "")) } }; };
+  const top = (cat, val, fmt) => { const race = HZ.plateRace(vis, cat, val, k), best = Math.max(0, ...race.map(val)); return best > 0 ? race.filter(r => val(r) === best).slice(0, 3).map(r => ({ id:r.id, name:r.name || "", v:fmt(r) })) : []; };
+  return { id:k, live:true, w:{ points: top("points", r => mm(r).points || 0, r => `${mm(r).points} pkt`),
+    adj: top("adj", r => (r.sc && r.sc.main) || 0, r => `${r.sc.main} pkt siły`),
+    progress: top("progress", r => (mm(r).prs || 0) * 1000 + Math.max(0, Math.min(999, mm(r).progress || 0)), r => `${mm(r).prs || 0} ${HZ.plural(mm(r).prs || 0, "pobicie", "pobicia", "pobić")}` + (mm(r).progress > 0 ? ` · +${String(mm(r).progress).replace(".", ",")}%` : "")) } }; };
 /* finished season: podium card (1–2–3 on coloured steps) */
 HZ.seasonCard = (rows = [], o = {}) => { const S1 = HZ.SEASONS[HZ.SEASONS.length - 1]; if (!S1) return null;
   const f = d => d.split("-").reverse().slice(0, 2).join(".");
@@ -1856,7 +1866,7 @@ HZ.rankPage = (o) => { const { rows, users, meId, rerender } = o, mon = HZ.month
   if (!tabs.some(t => t[0] === tab)) tab = "month";
   const sw = el("div", { class:"subtabs", role:"group", "aria-label":"Który ranking" }, tabs.map(([k, t]) => el("button", { type:"button", "aria-pressed":String(tab === k), onclick(){ tab = k; rerender(); }, text:t })));
   if (tab === "season"){ const [y, m, d] = HZ.SEASON.start.split("-"); return [sw, el("p", { class:"small muted sub-lead", text:`Wszystkie treningi od ${d}.${m}.${y}.` }), HZ.allTimeBoard(rows, meId, users, { switchable:true, rerender })]; }
-  if (tab === "winners") return [sw, el("p", { class:"small muted sub-lead", text:"Najlepsi w każdym miesiącu dostają talerz przy zdjęciu: niebieski za regularność, czerwony za siłę, żółty za postęp." }), ...HZ.hallPage(users, meId, rows, rerender), meId && !o.noCase ? HZ.trophyCase(meId) : null];
+  if (tab === "winners") return [sw, el("p", { class:"small muted sub-lead", text:"Najlepsi w każdym miesiącu dostają talerz przy zdjęciu: niebieski za regularność, czerwony za siłę, żółty za postęp. Od stycznia 2027 nie można obronić tego samego talerza miesiąc po miesiącu." }), ...HZ.hallPage(users, meId, rows, rerender), meId && !o.noCase ? HZ.trophyCase(meId) : null];
   if (tab === "trainer") return [sw, ...o.trainer()];
   return [sw, el("p", { class:"small muted sub-lead", text:"Od 1. dnia miesiąca każdy zaczyna od zera." }), ...HZ.rankingView(rows, meId, rerender, { ...o.view, plain:true })]; };
 })();

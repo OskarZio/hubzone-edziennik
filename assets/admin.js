@@ -6,7 +6,7 @@ const app = document.getElementById("app");
 const A = { session:null, profile:null, checked:false, authMode:"login", tab:(t => t === "fame" ? "ranking" : t)(HZ.LS.get("hz-admin-tab")) || "workouts",
   clients:[], stats:{}, editW:null, editC:null, confirmDel:null, res:{ wid:null, rows:null, loading:false }, clientId:null, clientLogs:null, joinCode:undefined, error:null };
 
-function render(){ HZ.swap(app, view(), A.session ? A.tab + (A.showQr ? "-qr" : "") : "pre"); }
+function render(){ HZ.swap(app, view(), A.session ? A.tab + (A.showQr ? "-qr" : LV ? "-live" : "") : "pre"); }
 
 /* the trainer stays signed in (no idle sign-out) – he signs out himself with "Wyloguj" */
 
@@ -60,6 +60,7 @@ function view(){
   const warn = !A.joinCode ? el("div", { class:"notice" }, "Kod klubu nie jest ustawiony, więc konto może założyć każdy, kto zna link. ",
     el("button", { class:"link", onclick(){ A.tab = "settings"; A.setPage = "club"; HZ.LS.set("hz-admin-tab", "settings"); render(); }, text:"Ustaw kod" })) : null;
   if (A.showQr) return [qrScreen()];
+  if (LV && A.clients.length && S.workouts.some(w => w.id === LV.wid)) return [liveScreen()];
   return [header(), warn, HZ.tabBar([["workouts","Treningi"],["results","Wyniki","Wyniki", pendingAll().length || null],["clients","Klienci"],["ranking","Ranking"],["settings","Opcje"]], A.tab, k => { if (k === A.tab || k === "settings"){ A.setPage = null; A.exPage = null; } if (k === "clients") A.clientId = null; A.tab = k; A.entry = null; HZ.LS.set("hz-admin-tab", k); render(); }), el("div", { class:"view v-" + A.tab }, ...[body()].flat(Infinity).filter(Boolean)), HZ.footer()];
 }
 function header(){
@@ -366,8 +367,9 @@ function workoutsView(){
             S.workouts = S.workouts.filter(x => x.id !== w.id); A.confirmDel = null; toast("Usunięto"); render(); }, text:"Usuń" }),
           el("button", { onclick(){ A.confirmDel = null; render(); }, text:"Anuluj" })) : null]; };
   const L = [], P = [];
+  const liveBtn = w => el("button", { class:"live-btn", onclick(){ liveOpen(w); }, text:"⏱ Tryb zajęć" });
   if (next) L.push(el("div", { class:"card next-w" }, el("div", { class:"stack", style:"gap:2px" }, el("span", { class:"eyebrow", text:(next.date === today ? "Dziś · " : "Najbliższy · ") + meta(next) }),
-    el("h2", { text:next.title || HZ.fmtDate(next.date, true) }), next.title ? el("span", { class:"small muted", text:HZ.fmtDate(next.date, true) }) : null, next.note ? el("p", { class:"small muted", text:next.note }) : null), ...details(next, true)));
+    el("h2", { text:next.title || HZ.fmtDate(next.date, true) }), next.title ? el("span", { class:"small muted", text:HZ.fmtDate(next.date, true) }) : null, next.note ? el("p", { class:"small muted", text:next.note }) : null), next.stations && next.stations.length ? liveBtn(next) : null, ...details(next, true)));
   const lim = A.allW ? rest.length : 6;
   if (rest.length) P.push(el("h3", { class:"list-h", text: next ? "Pozostałe treningi" : "Wcześniejsze treningi" }), el("div", { class:"fold-list" }, rest.slice(0, lim).map(w =>
     HZ.fold("w-" + w.id, HZ.fmtDate(w.date, true) + (w.title ? " · " + w.title : ""), [meta(w), ...names(w)].join(" · "), () => details(w), render))));
@@ -563,7 +565,7 @@ function resultsView(){
   const expected = A.clients.filter(c => !(absent.has(c.id) && !(rows0 || []).some(r => r.client.id === c.id && r.log))).length;
   const avg = (() => { const f = done.map(r => r.log.fatigue).filter(v => v != null); return f.length ? (f.reduce((a,b) => a+b, 0) / f.length).toLocaleString("pl-PL", { maximumFractionDigits:1 }) : "–"; })();
   const w = ws.find(x => x.id === wid), isToday = w.date === HZ.todayISO(), su = A.signups && A.signups[wid];
-  clearTimeout(liveTimer); if (rows && isToday) liveTimer = setTimeout(() => { if (A.tab === "results" && A.res.wid === wid && !A.entry && document.visibilityState === "visible") loadResults(wid, true); }, 20000);
+  clearTimeout(liveTimer); if (rows && isToday) liveTimer = setTimeout(() => { if (A.tab === "results" && A.res.wid === wid && !A.entry && !LV && document.visibilityState === "visible") loadResults(wid, true); }, 20000);
   const known = c => A.clients.some(x => x.id === c.id), draftOf = r => { const d = A.res.drafts && A.res.drafts.get(r.client.id); return d && (!r.log || (d.saved_at || "") > (r.log.saved_at || "")) ? d : null; };
   const setAbs = async (ids, on) => { const next = new Set(absent); ids.forEach(id => on ? next.add(id) : next.delete(id));
     const { error } = await HZ.api.setAbsent(wid, [...next]); if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; } A.res.absent = next; render(); };
@@ -1092,6 +1094,103 @@ function qrScreen(){
     el("p", { class:"qrhint", text:"Zeskanuj aparatem telefonu i wpisz swoje imię" }),
     el("p", { class:"small", style:"opacity:.7;word-break:break-all", text:url }),
     el("button", { onclick(){ A.showQr = false; render(); }, text:"Zamknij" }));
+}
+
+/* ---------- class mode: rotation timer + who is on which station (for a TV, tablet or phone in the gym) ----------
+   LV = { wid, min, brk, st:[station ids], g:{ uid: start index }, show, snd, phase:"setup"|"work"|"break"|"done", round, end | left, dur } */
+let LV = (() => { const v = HZ.LS.get("hz-live"); return v && v.phase !== "done" && Date.now() - (v.at || 0) < 4 * 36e5 ? v : null; })();
+let lvTick = null, lvAc = null, lvLock = null, lvPlans = {}, lvBeeped = null;
+const lvSave = () => { if (LV){ LV.at = Date.now(); HZ.LS.set("hz-live", LV); } else HZ.LS.set("hz-live", null); };
+const lvStations = () => { const w = S.workouts.find(x => x.id === LV.wid); return HZ.orderStations((w && w.stations) || []).filter(x => HZ.exById(x.exId)); };
+const lvOn = () => lvStations().filter(x => LV.st.includes(x.id));
+const lvPeople = i => { const n = lvOn().length || 1; return A.clients.filter(c => LV.g[c.id] != null && (LV.g[c.id] + LV.round) % n === i); };
+/* keep groups valid and even after a change of stations */
+function lvFit(){ const n = lvOn().length; if (!n) return; const cnt = Array(n).fill(0);
+  Object.values(LV.g).forEach(v => { if (v < n) cnt[v]++; });
+  for (const id of Object.keys(LV.g)) if (LV.g[id] >= n){ const j = cnt.indexOf(Math.min(...cnt)); LV.g[id] = j; cnt[j]++; } }
+function lvAdd(id){ const n = lvOn().length || 1, cnt = Array(n).fill(0); Object.values(LV.g).forEach(v => { if (v < n) cnt[v]++; }); LV.g[id] = cnt.indexOf(Math.min(...cnt)); }
+function lvDeal(shuffle){ const ids = Object.keys(LV.g); if (shuffle) for (let i = ids.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } LV.g = {}; ids.forEach(lvAdd); }
+async function liveOpen(w){
+  if (LV && LV.wid === w.id && LV.phase !== "done"){ render(); return; }
+  const st = HZ.orderStations(w.stations || []).filter(x => HZ.exById(x.exId)), m = HZ.parseRest(((w.note || "").match(/co\s+(\d+)\s*min/i) || [])[0]) || HZ.parseRest((st.find(x => x.work) || {}).work);
+  LV = { wid:w.id, min: m && m >= 60 && m <= 3600 ? Math.round(m / 60) : 8, brk:30, st:st.map(x => x.id), g:{}, show:false, snd:true, phase:"setup", round:0 };
+  // start list: signed up for this class, otherwise everyone seen in the last 5 weeks
+  const su = A.signups && A.signups[w.id], cut = new Date(Date.now() - 35 * 864e5).toISOString().slice(0, 10);
+  let abs = new Set(); try { const r = await HZ.api.getAbsent(w.id); abs = new Set(r.data || []); } catch(e){}
+  A.clients.filter(c => !abs.has(c.id) && (su && su.uids.length ? su.uids.includes(c.id) : ((A.stats[c.id] || {}).last || "") >= cut)).forEach(c => lvAdd(c.id));
+  lvSave(); render(); window.scrollTo(0, 0);
+}
+function lvClose(){ clearInterval(lvTick); lvTick = null; LV = null; lvSave(); if (lvLock){ lvLock.release().catch(() => {}); lvLock = null; } if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); render(); window.scrollTo(0, 0); }
+function lvAudio(){ try { const AC = window.AudioContext || window.webkitAudioContext; if (AC){ lvAc = lvAc || new AC(); if (lvAc.state === "suspended") lvAc.resume(); } } catch(e){} }
+function lvBeep(times, f = 880, len = .25){ if (!LV || !LV.snd || !lvAc) return; try { times.forEach(t => { const o = lvAc.createOscillator(), g = lvAc.createGain(), at = lvAc.currentTime + t; o.type = "square"; o.frequency.value = f; o.connect(g); g.connect(lvAc.destination);
+  g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.35, at + .02); g.gain.exponentialRampToValueAtTime(.0001, at + len); o.start(at); o.stop(at + len + .02); }); } catch(e){} }
+async function lvAwake(){ if (lvLock || !navigator.wakeLock || document.visibilityState !== "visible") return; try { lvLock = await navigator.wakeLock.request("screen"); lvLock.addEventListener("release", () => { lvLock = null; }); } catch(e){} }
+document.addEventListener("visibilitychange", () => { if (LV && LV.phase !== "setup") lvAwake(); });
+function lvPhase(phase, from){ const d = (phase === "work" ? LV.min * 60 : LV.brk) * 1000; LV.phase = phase; LV.dur = d; LV.left = null; LV.end = from + d; }
+/* next step of the class; `from` = when it should have started (so the clock stays exact after the screen slept) */
+function lvNext(from){ const n = lvOn().length;
+  if (LV.phase === "work"){ if (LV.round >= n - 1){ LV.phase = "done"; LV.end = null; LV.left = null; return; } if (LV.brk > 0){ lvPhase("break", from); return; } }
+  LV.round++; lvPhase("work", from); }
+const lvLeft = () => LV.left != null ? LV.left : Math.max(0, (LV.end || 0) - Date.now());
+function lvRun(){ clearInterval(lvTick); lvTick = setInterval(() => { if (!LV || LV.edit || !["work", "break"].includes(LV.phase)) return; if (LV.left != null) return;
+    let moved = false; while (LV.end && Date.now() >= LV.end){ const was = LV.phase, e = LV.end; lvNext(e); moved = true; if (LV.phase === "done") break; if (was === LV.phase && LV.end <= e) break; }
+    if (moved){ lvSave(); lvBeeped = null; LV.phase === "work" ? lvBeep([0, .35, .7], 1100, .3) : lvBeep([0, .45], 620, .4); HZ.buzz([250, 120, 250]); render(); return; }
+    const sec = Math.ceil(lvLeft() / 1000), t = document.getElementById("lv-time"), b = document.getElementById("lv-bar"); if (t) t.textContent = HZ.fmtClock(sec);
+    if (b) b.style.width = (LV.dur ? Math.min(100, 100 - lvLeft() / LV.dur * 100) : 0) + "%"; const s = document.querySelector(".lv"); if (s) s.classList.toggle("soon", sec <= 10);
+    if (sec <= 3 && sec > 0 && lvBeeped !== sec){ lvBeeped = sec; lvBeep([0], 880, .12); } }, 200); }
+/* weight for today: the trainer's plan first, then the usual tip */
+function lvLoad(c, exId){ const logs = HZ.dropRejected(A.allLogs.filter(l => l.user_id === c.id), A.appr || {}), h = HZ.history(logs, exId, LV.wid); if (!h.length) return "";
+  const type = h[0].entry.type || "kg", ex = HZ.exById(exId), tip = HZ.trainerTip(lvPlans[c.id] || {}, logs, exId, type), sg = tip || HZ.suggest(logs, exId, type, S.config.features.custom ? HZ.progEx(ex, c.progression) : ex, LV.wid);
+  return sg && sg.next != null ? HZ.loadName({ ...ex, type }, sg.next) : ""; }
+async function lvPlansLoad(){ const ids = Object.keys(LV.g).filter(id => !lvPlans[id]); await Promise.all(ids.map(async id => { try { const r = await HZ.api.planOf(id); lvPlans[id] = r.data || {}; } catch(e){ lvPlans[id] = {}; } })); }
+function liveScreen(){
+  if (LV.phase === "setup" || LV.edit) return liveSetup();
+  if (!lvTick) lvRun(); lvAwake();
+  const st = lvOn(), n = st.length, lbs = HZ.stationLabels(lvStations()), done = LV.phase === "done", brk = LV.phase === "break", paused = LV.left != null, sec = Math.ceil(lvLeft() / 1000);
+  const full = () => { const r = document.documentElement; document.fullscreenElement ? document.exitFullscreen() : r.requestFullscreen && r.requestFullscreen().catch(() => {}); };
+  const jump = d => { const r = Math.max(0, Math.min(n - 1, LV.round + d)); LV.round = r; const p = LV.left != null; lvPhase("work", Date.now()); if (p){ LV.left = LV.dur; LV.end = null; } lvBeeped = null; lvSave(); render(); };
+  if (done) return el("div", { class:"lv done" }, el("div", { class:"lv-end" }, el("h1", { text:"Koniec stacji! 💪" }), el("p", { text:"Wpiszcie wyniki w aplikacji i wyślijcie je do trenera." }),
+    el("div", { class:"row", style:"justify-content:center" }, el("button", { class:"primary", onclick(){ const wid = LV.wid; A.tab = "results"; A.res = { wid, rows:null, loading:false }; lvClose(); }, text:"Zobacz wyniki" }), el("button", { onclick(){ LV.round = 0; lvPhase("work", Date.now()); lvAudio(); lvSave(); render(); }, text:"Jeszcze raz" }), el("button", { class:"ghost", onclick: lvClose, text:"Zamknij" }))));
+  // during the change everyone already sees where to go next
+  const shift = brk ? 1 : 0, at = i => A.clients.filter(c => LV.g[c.id] != null && (LV.g[c.id] + LV.round + shift) % n === i);
+  return el("div", { class:"lv" + (brk ? " brk" : "") + (paused ? " paused" : "") + (sec <= 10 ? " soon" : "") },
+    el("div", { class:"lv-top" }, el("div", { class:"lv-clock" }, el("span", { id:"lv-time", class:"lv-time", role:"timer", text:HZ.fmtClock(sec) })),
+      el("div", { class:"lv-info" }, el("b", { text: paused ? "Pauza" : brk ? "Zmiana stacji!" : `Runda ${LV.round + 1} z ${n}` }), el("span", { text: brk ? `Za chwilę runda ${LV.round + 2} z ${n}` : LV.round >= n - 1 ? "Ostatnia runda" : `Zmiana co ${LV.min} min` }),
+        el("div", { class:"lv-ctl" }, el("button", { "aria-label":"Poprzednia runda", disabled: LV.round <= 0 || null, onclick(){ jump(-1); }, text:"‹" }),
+          el("button", { class:"primary", onclick(){ lvAudio(); if (paused){ LV.end = Date.now() + LV.left; LV.left = null; } else { LV.left = lvLeft(); LV.end = null; } lvSave(); render(); }, text: paused ? "▶ Wznów" : "❚❚ Pauza" }),
+          el("button", { "aria-label":"Następna runda", disabled: LV.round >= n - 1 || null, onclick(){ jump(1); }, text:"›" }),
+          el("button", { onclick(){ if (paused) LV.left += 60000; else LV.end += 60000; LV.dur += 60000; lvSave(); render(); }, text:"+1 min" }),
+          el("button", { "aria-pressed":String(LV.snd), "aria-label":"Dźwięk", onclick(){ LV.snd = !LV.snd; lvAudio(); lvSave(); render(); if (LV.snd) lvBeep([0]); }, text: LV.snd ? "🔔" : "🔕" }),
+          document.documentElement.requestFullscreen ? el("button", { "aria-label":"Pełny ekran", onclick: full, text:"⛶" }) : null,
+          el("button", { onclick(){ if (LV.left == null){ LV.left = lvLeft(); LV.end = null; } LV.edit = true; lvSave(); render(); }, text:"Zmień" }),
+          el("button", { onclick(){ if (window.confirm("Zakończyć tryb zajęć?")) lvClose(); }, text:"Zakończ" })))),
+    el("div", { class:"lv-track" }, el("span", { id:"lv-bar", style:`width:${LV.dur ? Math.min(100, 100 - lvLeft() / LV.dur * 100) : 0}%` })),
+    el("div", { class:"lv-grid", style:`--cols:${n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n === 9 ? 3 : 4}` }, st.map((x, i) => { const ex = HZ.exById(x.exId), ppl = at(i);
+      return el("section", { class:"lv-st" + (HZ.secOf(x) === "main" ? " main" : "") + (ppl.length ? "" : " empty") }, el("div", { class:"lv-sth" }, el("span", { class:"lv-no", text:lbs[x.id].split(" ").pop() }), el("div", {}, el("h2", { text:ex.name }), el("span", { text:[`${x.sets} × ${HZ.repsTxt(x)}`, x.note].filter(Boolean).join(" · ") }))),
+        el("div", { class:"lv-ppl" }, ppl.length ? ppl.map(c => { const v = LV.show ? lvLoad(c, x.exId) : ""; return el("span", { class:"lv-p" }, HZ.avatar(c, "av av-sm"), el("b", { text:c.name || "?" }), v ? el("span", { class:"lv-kg", text:v }) : null); }) : el("span", { class:"lv-none", text:"wolna" }))); })));
+}
+function liveSetup(){
+  const all = lvStations(), on = lvOn(), n = on.length, lbs = HZ.stationLabels(all), people = Object.keys(LV.g).length, w = S.workouts.find(x => x.id === LV.wid);
+  const step = (label, key, by, lo, hi, txt) => el("div", { class:"lv-step" }, el("span", { text:label }), el("div", { class:"row", style:"flex-wrap:nowrap;gap:6px" }, el("button", { "aria-label":`${label}: mniej`, onclick(){ LV[key] = Math.max(lo, LV[key] - by); lvSave(); render(); }, text:"−" }), el("b", { class:"num", text:txt(LV[key]) }), el("button", { "aria-label":`${label}: więcej`, onclick(){ LV[key] = Math.min(hi, LV[key] + by); lvSave(); render(); }, text:"+" })));
+  const total = n * LV.min * 60 + Math.max(0, n - 1) * LV.brk, chip = (t, act, f, lab) => el("button", { type:"button", class:"lv-chip" + (act ? " on" : ""), "aria-pressed":String(act), onclick: f }, lab || null, t);
+  const back = () => { if (LV.edit){ LV.edit = false; lvSave(); render(); } else lvClose(); };
+  return el("div", { class:"lv-setup stack" },
+    el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("button", { class:"ghost", onclick: back, text:"‹ Wróć" }), el("span", { class:"small muted", text:HZ.fmtDate(w.date, true) })),
+    el("h1", { text:"Tryb zajęć" }),
+    el("div", { class:"card" }, el("h3", { text:"1. Czas" }), el("div", { class:"lv-steps" }, step("Praca na stacji", "min", 1, 1, 60, v => `${v} min`), step("Przerwa na zmianę", "brk", 15, 0, 300, v => v ? HZ.fmtClock(v) : "brak")),
+      n ? el("p", { class:"small muted", text:`${n} ${HZ.plural(n, "runda", "rundy", "rund")}, razem ok. ${Math.round(total / 60)} min` }) : null),
+    el("div", { class:"card" }, el("h3", { text:"2. Stacje w rotacji" }), el("p", { class:"small muted", text:"Stuknij, żeby wyłączyć ćwiczenie, które robicie poza rotacją." }),
+      el("div", { class:"lv-chips" }, all.map(x => chip(HZ.exById(x.exId).name, LV.st.includes(x.id), () => { LV.st = LV.st.includes(x.id) ? LV.st.filter(y => y !== x.id) : [...LV.st, x.id]; const m = lvOn().length; if (LV.round >= m) LV.round = Math.max(0, m - 1); lvDeal(); lvSave(); render(); }, el("span", { class:"muted", text:lbs[x.id].split(" ").pop() }))))),
+    el("div", { class:"card" }, el("h3", { text:`3. Kto dziś jest (${people})` }),
+      el("div", { class:"lv-chips" }, A.clients.map(c => chip(c.name || c.email || "Klient", LV.g[c.id] != null, () => { if (LV.g[c.id] != null) delete LV.g[c.id]; else lvAdd(c.id); lvSave(); render(); })))),
+    n && people ? el("div", { class:"card" }, el("div", { class:"row between" }, el("h3", { text: LV.edit ? "4. Kto jest teraz gdzie" : "4. Kto gdzie zaczyna" }), el("button", { class:"small", onclick(){ lvDeal(true); lvSave(); render(); }, text:"🎲 Wymieszaj" })),
+      el("p", { class:"small muted", text:"Stuknij osobę, żeby przenieść ją na następną stację." }),
+      el("div", { class:"lv-pre" }, on.map((x, i) => el("div", { class:"lv-prow" }, el("b", { text:HZ.exById(x.exId).name }), el("div", { class:"lv-chips" }, lvPeople(i).length ? lvPeople(i).map(c => chip(c.name || "?", true, () => { LV.g[c.id] = (LV.g[c.id] + 1) % n; lvSave(); render(); })) : el("span", { class:"small muted", text:"nikt" })))))) : null,
+    el("label", { class:"card row rank-sw", style:"flex-wrap:nowrap;cursor:pointer" }, el("input", { id:"lv-show", type:"checkbox", checked: LV.show || null, async onchange(e){ LV.show = e.target.checked; lvSave(); if (LV.show) await lvPlansLoad(); render(); } }),
+      el("span", { class:"stack", style:"gap:1px" }, el("b", { text:"Pokaż ciężary przy imionach" }), el("span", { class:"small muted", text:"Podpowiedź na dziś. Na dużym ekranie zobaczy ją cała grupa." }))),
+    el("div", { class:"row save-bar lv-go" }, el("button", { class:"primary big", disabled: !n || !people || null, async onclick(){ lvAudio(); lvFit(); if (LV.show) await lvPlansLoad();
+        if (LV.edit){ LV.edit = false; LV.end = Date.now() + LV.left; LV.left = null; } else { LV.round = 0; lvPhase("work", Date.now()); lvBeep([0, .35, .7], 1100, .3); }
+        lvBeeped = null; lvSave(); render(); window.scrollTo(0, 0); }, text: LV.edit ? "▶ Wznów zajęcia" : "▶ Start" })));
 }
 
 /* ---------- boot ---------- */
