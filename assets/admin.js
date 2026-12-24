@@ -204,11 +204,10 @@ function settingsView(){
           el("select", { id:`ex-lo-${e.id || i}`, "aria-label":"Skok od", value:String(HZ.incRange(e)[0]), onchange(ev){ e.incMin = Number(ev.target.value); } }, [0.25,0.5,1,1.25,2,2.5,5,10].map(v => el("option", { value:String(v), text:HZ.fmtKg(v) }))),
           el("span", { text:"–" }),
           el("select", { id:`ex-hi-${e.id || i}`, "aria-label":"Skok do", value:String(HZ.incRange(e)[1]), onchange(ev){ e.incMax = Number(ev.target.value); } }, [0.25,0.5,1,1.25,2,2.5,5,10].map(v => el("option", { value:String(v), text:HZ.fmtKg(v) })))))));
-  const kindTag = e => HZ.kindOf(e) === "heavy" ? "🟢" : HZ.kindOf(e) === "light" ? "🔴" : "";
   const modeTxt = e => e.modes === "kg" ? "ciężar" : e.modes === "band" ? "guma" : e.type === "band" ? "guma / ciężar" : "ciężar / guma";
   const exRow = (e, i) => el("button", { type:"button", class:"ex-item", onclick(){ if (!e.id) e.id = HZ.uuid(); A.exPage = e.id; render(); window.scrollTo(0, 0); } },
     el("span", { class:"ex-item-main" }, el("b", { text: e.name || "(bez nazwy)" }), el("span", { class:"small muted", text:[modeTxt(e), HZ.barOf(e) ? "gryf" : "", e.unit === "s" ? "sekundy" : ""].filter(Boolean).join(" · ") })),
-    el("span", { class:"ex-item-tag", text:kindTag(e) }), el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" }));
+    el("span", { class:"ex-jump " + (HZ.kindOf(e) || ""), title:"Skok ciężaru", text:(([a, b]) => `+${HZ.fmtKg(a)}${a === b ? "" : "–" + HZ.fmtKg(b)} kg`)(HZ.incRange(e)) }), el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" }));
   const q = (A.exQ || "").trim().toLowerCase();
   const shown = c.exercises.map((e, i) => [e, i]).filter(([e]) => (A.exCat == null || (e.cat || "").trim() === A.exCat) && (!q || (e.name || "").toLowerCase().includes(q)));
   const groups = [...new Set(shown.map(([e]) => (e.cat || "").trim()))].sort((a, b) => !a ? 1 : !b ? -1 : a.localeCompare(b, "pl"));
@@ -228,12 +227,12 @@ function settingsView(){
         el("button", { class:"ghost", onclick(){ A.exPage = null; A.exQ = ""; render(); window.scrollTo(0, 0); }, text:"‹ Opcje" }),
         el("button", { class:"primary", onclick(){ const e = { id:HZ.uuid(), name:"", type:"kg", incMin:1.25, incMax:2.5, cat:A.exCat || "" }; c.exercises.push(e); A.exPage = e.id; render(); window.scrollTo(0, 0); }, text:"+ Dodaj" })),
       el("h2", { text:`Ćwiczenia (${c.exercises.length})` }),
-      el("p", { class:"small muted", text:"Kliknij ćwiczenie, żeby zobaczyć i zmienić szczegóły: sposób (ciężar/guma), skoki, gryf, serię W1. 🟢 małe skoki, 🔴 duże skoki." }),
+      el("p", { class:"small muted", text:"Kliknij ćwiczenie, żeby zmienić szczegóły. Po prawej widać, o ile kg aplikacja każe dokładać." }),
       el("input", { id:"ex-q", type:"search", placeholder:"🔍 Szukaj ćwiczenia…", value:A.exQ || "", oninput(ev){ A.exQ = ev.target.value; const pos = ev.target.selectionStart; render(); const n = document.getElementById("ex-q"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} } } }),
       catBar(c),
       shown.length ? groups.map(g => el("div", { class:"ex-group" },
         groups.length > 1 || g ? el("span", { class:"eyebrow ex-group-h", text: g || "Bez kategorii" }) : null,
-        el("div", { class:"ex-list" }, shown.filter(([e]) => (e.cat || "").trim() === g).sort((a, b) => (a[0].name || "").localeCompare(b[0].name || "", "pl")).map(([e, i]) => exRow(e, i)))))
+        el("div", { class:"ex-list tiles" }, shown.filter(([e]) => (e.cat || "").trim() === g).sort((a, b) => (a[0].name || "").localeCompare(b[0].name || "", "pl")).map(([e, i]) => exRow(e, i)))))
         : el("p", { class:"small muted", text:"Brak ćwiczeń dla tego filtra." }));
   const bandCard = el("div", { class:"card" }, el("h2", { text:"Gumy" }),
     el("p", { class:"small muted", text:"Ułóż od najmocniejszej (największa pomoc) do najsłabszej. W polu kg wpisz, ile mniej więcej odciąża guma: jedną liczbę (15) albo zakres (3-5). Klient zobaczy to przy wyborze gumy, a podpowiedź przesuwa go w dół listy." }),

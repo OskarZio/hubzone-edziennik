@@ -1169,3 +1169,16 @@ body.admin header.top button{white-space:nowrap}
 button.att[aria-pressed="true"]{background:var(--good-soft);color:var(--good)}
 button.att[aria-pressed="false"]{background:var(--sunk);color:var(--muted)}
 .tip-txt.why:not([hidden]){display:block;margin-bottom:2px}
+
+/* options sub-pages: one card = full width; exercises as tiles on wide screens */
+.ex-jump{flex:none;padding:3px 9px;border-radius:999px;background:var(--sunk);color:var(--muted);font-size:.8rem;font-weight:600;white-space:nowrap}
+.ex-jump.heavy{background:var(--good-soft);color:var(--good)}
+@media (min-width:760px){
+  body.admin .view.v-settings:not(:has(> .menu-group)):not(:has(> .card ~ .card)){columns:auto}
+  .ex-list.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;border:0;border-radius:0;overflow:visible}
+  .ex-list.tiles button.ex-item,.ex-list.tiles button.ex-item:last-child{border:1px solid var(--line);border-radius:12px;min-height:68px;transition:border-color .15s}
+  .ex-list.tiles button.ex-item:hover{border-color:var(--accent);filter:none}
+  .ex-list.tiles .ex-item-main b{white-space:normal}
+  #ex-q{max-width:420px}
+}
+body.admin .view.v-settings > .back-btn,body.admin .view.v-clients > .back-btn{width:max-content;display:block;column-span:all}
