@@ -460,10 +460,8 @@ function alertsList(){
     const logs = A.allLogs.filter(l => l.user_id === c.id && !l.own).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
     if (logs.length >= 2 && logs[0].date < cut) out.push(["🕒", c, `nie było od ${Math.round((Date.parse(today) - Date.parse(logs[0].date)) / 864e5)} dni (ostatnio ${HZ.fmtDate(logs[0].date)})`]);
     const pain = logs.slice(0, 4).filter(l => l.pain); if (pain.length >= 2) out.push(["🩹", c, `zgłosił/-a ból ${pain.length}× w ostatnich treningach: „${pain[0].pain}”`]);
-    for (const ex of S.config.exercises){ const h = HZ.history(logs, ex.id, null, "kg"); if (h.length < 4) continue;
-      const top = e => Math.max(0, ...e.entry.sets.map(s => typeof s.load === "number" ? HZ.e1rm(s.load, s.reps) : 0));
-      const recent = Math.max(...h.slice(0, 3).map(top)), before = Math.max(...h.slice(3).map(top));
-      if (recent > 0 && recent <= before && Date.parse(h[0].log.date) - Date.parse(h[3].log.date) >= 21 * 864e5){ out.push(["📉", c, `stoi w miejscu: ${ex.name} (3 ostatnie treningi bez poprawy)`]); break; } } }
+    for (const ex of S.config.exercises){ const h = HZ.history(logs, ex.id, null, "kg");
+      if (HZ.stalled(h)){ out.push(["📉", c, `stoi w miejscu: ${ex.name} (3 ostatnie treningi bez większego ciężaru i bez większej liczby powtórzeń)`]); break; } } }
   return out;
 }
 function alertsCard(){

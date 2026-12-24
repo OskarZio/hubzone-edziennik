@@ -241,7 +241,7 @@ HZ.setTheme = patch => { const t = { ...HZ.getTheme(), ...patch }; try { localSt
 try { HZ.applyTheme(); if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", HZ.applyTheme); } catch(e){}
 
 /* ---------- automatic update: when a newer version is published, every open app reloads itself ---------- */
-HZ.APP_V = "202612222359";
+HZ.APP_V = "202612241510";
 HZ.checkUpdate = async () => { try {
   const r = await fetch("version.json?t=" + Date.now(), { cache:"no-store" }); if (!r.ok) return;
   const { v } = await r.json(); if (!v || v === HZ.APP_V) return;
@@ -416,6 +416,13 @@ HZ.history = (logs, exId, excludeWorkoutId, type) => {
     for (const e of (l.entries || [])) if (e.exId === exId && (!type || (e.type || "kg") === type)){ const w = HZ.workEntry(e); if (w) out.push({ log:l, entry:w }); } }
   return out.sort((a,b) => (b.log.date||"").localeCompare(a.log.date||"") || (b.log.saved_at||"").localeCompare(a.log.saved_at||""));
 };
+/* no progress in the last 3 sessions (h = HZ.history, newest first). Progress = better best set, a new heaviest working weight,
+   or more reps in total than the session before at the same (or higher) weight, e.g. 5/4/4 → 5/5/5 */
+HZ.stalled = h => { if (h.length < 4 || Date.parse(h[0].log.date) - Date.parse(h[3].log.date) < 21 * 864e5) return false;
+  const top = x => Math.max(0, ...x.entry.sets.map(s => typeof s.load === "number" ? HZ.e1rm(s.load, s.reps) : 0)), reps = x => x.entry.sets.reduce((a, s) => a + (s.reps || 0), 0);
+  const load = x => { const v = HZ.workLoad(x.entry); return typeof v === "number" ? v : 0; };
+  if (!h.slice(0, 3).some(x => top(x) > 0)) return false;
+  return ![0, 1, 2].some(i => { const x = h[i], old = h.slice(i + 1); return top(x) > Math.max(...old.map(top)) || load(x) > Math.max(...old.map(load)) || (load(x) >= load(h[i + 1]) && reps(x) > reps(h[i + 1])); }); };
 /* warm-up sets (warmup:true) never count towards progression or charts */
 HZ.workEntry = e => { const sets = (e.sets || []).filter(s => !s.warmup); return sets.length ? { ...e, sets } : null; };
 HZ.warmSets = e => (e.sets || []).filter(s => s.warmup);
