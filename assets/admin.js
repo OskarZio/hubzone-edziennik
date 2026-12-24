@@ -813,10 +813,11 @@ function clientsView(){
       A.rankRows = null; toast("Usunięto nieaktywnych gości"); render(); }, text:"Usuń ich dane" })) : null;
   if (!A.clients.length) return [inviteCard(), addCard, el("div", { class:"empty" }, el("h3", { text:"Brak klientów" }), el("p", { class:"small", text:"Klienci pojawią się tu po założeniu konta na stronie głównej z kodem klubu albo gdy dodasz ich powyżej." }))];
   const q = (A.cq || "").trim().toLowerCase(), shown = A.clients.filter(c => !q || `${c.name || ""} ${c.email || ""}`.toLowerCase().includes(q));
-  return [cleanCard, el("div", { class:"card" },
-      el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("h2", { text:`Klienci (${A.clients.length})` }), el("button", { class:"ghost small", async onclick(){ await loadClients(); render(); toast("Odświeżono"); }, text:"Odśwież" })),
-      A.clients.length > 6 ? el("input", { id:"cl-q", type:"search", placeholder:"🔍 Szukaj po imieniu…", "aria-label":"Szukaj klienta", value:A.cq || "", oninput(ev){ A.cq = ev.target.value; const pos = ev.target.selectionStart; render(); const n = document.getElementById("cl-q"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} } } }) : null,
-      shown.length ? el("div", { class:"ex-list" }, shown.map(c => { const x = A.stats[c.id] || { n:0 };
+  return [cleanCard, el("div", { class:"card cl-list" },
+      el("div", { class:"cl-head" }, el("h2", { text:`Klienci (${A.clients.length})` }),
+        A.clients.length > 6 ? el("input", { id:"cl-q", type:"search", placeholder:"🔍 Szukaj po imieniu…", "aria-label":"Szukaj klienta", value:A.cq || "", oninput(ev){ A.cq = ev.target.value; const pos = ev.target.selectionStart; render(); const n = document.getElementById("cl-q"); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} } } }) : null,
+        el("button", { class:"ghost small", async onclick(){ await loadClients(); render(); toast("Odświeżono"); }, text:"Odśwież" })),
+      shown.length ? el("div", { class:"ex-list tiles" }, shown.map(c => { const x = A.stats[c.id] || { n:0 };
         return el("button", { type:"button", class:"ex-item", onclick(){ openClient(c.id); } }, HZ.avatar(c, "av av-sm"),
           el("span", { class:"ex-item-main" }, el("b", { text:c.name || c.email || "Klient" }), el("span", { class:"small muted", text:[x.n ? `${x.n} ${HZ.plural(x.n, "trening", "treningi", "treningów")} · ostatnio ${HZ.fmtDate(x.last)}` : "jeszcze bez treningu", c.manual ? "bez konta" : c.guest ? "gość" : null].filter(Boolean).join(" · ") })),
           el("span", { class:"ex-item-go", "aria-hidden":"true", text:"›" })); })) : el("p", { class:"small muted", text:"Nikogo nie znaleziono." })),
