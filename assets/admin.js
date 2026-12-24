@@ -305,6 +305,8 @@ function settingsView(){
       item("🔑", "Kod klubu i goście", A.joinCode ? `kod: ${A.joinCode}` : "kod nie jest ustawiony", go("club")),
       item("💡", "Pomysły od klientów", nIdeas ? `${nIdeas} do przeczytania` : "na razie brak", go("ideas"), nIdeas)),
     group("Aplikacja", item("👁", "Widok klienta", "zobacz aplikację tak jak klient", () => { location.href = "./"; }), item("🌗", "Wygląd i instalacja", "jasny lub ciemny, ikona na ekranie głównym", go("app")),
+      (() => { const all = HZ.sortedWorkouts().filter(w => (w.stations || []).length), w = all.find(x => x.date >= HZ.todayISO()) || all[all.length - 1];
+        return w && A.clients.length ? item("🧪", "Tryb zajęć (beta)", "wypróbuj zegar i stacje przed zajęciami", () => liveOpen(w)) : null; })(),
       item("💾", "Kopia zapasowa i baza", "pobierz dane, zaktualizuj reguły", go("data"))),
     el("button", { class:"ghost", style:"align-self:flex-start", onclick(){ HZ.api.signOut(); }, text:"Wyloguj się" })];
 }
@@ -1112,6 +1114,7 @@ function lvAdd(id){ const n = lvOn().length || 1, cnt = Array(n).fill(0); Object
 function lvDeal(shuffle){ const ids = Object.keys(LV.g); if (shuffle) for (let i = ids.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } LV.g = {}; ids.forEach(lvAdd); }
 async function liveOpen(w){
   if (LV && LV.wid === w.id && LV.phase !== "done"){ render(); return; }
+  clearInterval(lvTick); lvTick = null;
   const st = HZ.orderStations(w.stations || []).filter(x => HZ.exById(x.exId)), m = HZ.parseRest(((w.note || "").match(/co\s+(\d+)\s*min/i) || [])[0]) || HZ.parseRest((st.find(x => x.work) || {}).work);
   LV = { wid:w.id, min: m && m >= 60 && m <= 3600 ? Math.round(m / 60) : 8, brk:30, st:st.map(x => x.id), g:{}, show:false, snd:true, phase:"setup", round:0 };
   // start list: signed up for this class, otherwise everyone seen in the last 5 weeks
@@ -1121,12 +1124,15 @@ async function liveOpen(w){
   lvSave(); render(); window.scrollTo(0, 0);
 }
 function lvClose(){ clearInterval(lvTick); lvTick = null; LV = null; lvSave(); if (lvLock){ lvLock.release().catch(() => {}); lvLock = null; } if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); render(); window.scrollTo(0, 0); }
+/* end of a test: back to the setup, nothing is kept but the settings */
+function lvEndTest(){ clearInterval(lvTick); lvTick = null; Object.assign(LV, { test:false, edit:false, phase:"setup", round:0, end:null, left:null }); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); lvSave(); render(); window.scrollTo(0, 0); }
 function lvAudio(){ try { const AC = window.AudioContext || window.webkitAudioContext; if (AC){ lvAc = lvAc || new AC(); if (lvAc.state === "suspended") lvAc.resume(); } } catch(e){} }
 function lvBeep(times, f = 880, len = .25){ if (!LV || !LV.snd || !lvAc) return; try { times.forEach(t => { const o = lvAc.createOscillator(), g = lvAc.createGain(), at = lvAc.currentTime + t; o.type = "square"; o.frequency.value = f; o.connect(g); g.connect(lvAc.destination);
   g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.35, at + .02); g.gain.exponentialRampToValueAtTime(.0001, at + len); o.start(at); o.stop(at + len + .02); }); } catch(e){} }
 async function lvAwake(){ if (lvLock || !navigator.wakeLock || document.visibilityState !== "visible") return; try { lvLock = await navigator.wakeLock.request("screen"); lvLock.addEventListener("release", () => { lvLock = null; }); } catch(e){} }
 document.addEventListener("visibilitychange", () => { if (LV && LV.phase !== "setup") lvAwake(); });
-function lvPhase(phase, from){ const d = (phase === "work" ? LV.min * 60 : LV.brk) * 1000; LV.phase = phase; LV.dur = d; LV.left = null; LV.end = from + d; }
+/* LV.test = the whole class in fast forward */
+function lvPhase(phase, from){ const d = (LV.test ? (phase === "work" ? 20 : Math.min(LV.brk, 8)) : phase === "work" ? LV.min * 60 : LV.brk) * 1000; LV.phase = phase; LV.dur = d; LV.left = null; LV.end = from + d; }
 /* next step of the class; `from` = when it should have started (so the clock stays exact after the screen slept) */
 function lvNext(from){ const n = lvOn().length;
   if (LV.phase === "work"){ if (LV.round >= n - 1){ LV.phase = "done"; LV.end = null; LV.left = null; return; } if (LV.brk > 0){ lvPhase("break", from); return; } }
@@ -1149,13 +1155,16 @@ function liveScreen(){
   const st = lvOn(), n = st.length, lbs = HZ.stationLabels(lvStations()), done = LV.phase === "done", brk = LV.phase === "break", paused = LV.left != null, sec = Math.ceil(lvLeft() / 1000);
   const full = () => { const r = document.documentElement; document.fullscreenElement ? document.exitFullscreen() : r.requestFullscreen && r.requestFullscreen().catch(() => {}); };
   const jump = d => { const r = Math.max(0, Math.min(n - 1, LV.round + d)); LV.round = r; const p = LV.left != null; lvPhase("work", Date.now()); if (p){ LV.left = LV.dur; LV.end = null; } lvBeeped = null; lvSave(); render(); };
+  if (done && LV.test) return el("div", { class:"lv done" }, el("div", { class:"lv-end" }, el("h1", { text:"Test skończony ✅" }), el("p", { text:"Tak samo zadziała na zajęciach, tylko z Twoimi czasami. Nic się nie zapisało." }),
+    el("div", { class:"row", style:"justify-content:center" }, el("button", { class:"primary", onclick: lvEndTest, text:"Wróć do ustawień" }), el("button", { onclick(){ LV.round = 0; lvPhase("work", Date.now()); lvAudio(); lvSave(); render(); }, text:"Test jeszcze raz" }), el("button", { class:"ghost", onclick: lvClose, text:"Zamknij" }))));
   if (done) return el("div", { class:"lv done" }, el("div", { class:"lv-end" }, el("h1", { text:"Koniec stacji! 💪" }), el("p", { text:"Wpiszcie wyniki w aplikacji i wyślijcie je do trenera." }),
     el("div", { class:"row", style:"justify-content:center" }, el("button", { class:"primary", onclick(){ const wid = LV.wid; A.tab = "results"; A.res = { wid, rows:null, loading:false }; lvClose(); }, text:"Zobacz wyniki" }), el("button", { onclick(){ LV.round = 0; lvPhase("work", Date.now()); lvAudio(); lvSave(); render(); }, text:"Jeszcze raz" }), el("button", { class:"ghost", onclick: lvClose, text:"Zamknij" }))));
   // during the change everyone already sees where to go next
   const shift = brk ? 1 : 0, at = i => A.clients.filter(c => LV.g[c.id] != null && (LV.g[c.id] + LV.round + shift) % n === i);
-  return el("div", { class:"lv" + (brk ? " brk" : "") + (paused ? " paused" : "") + (sec <= 10 ? " soon" : "") },
+  return el("div", { class:"lv" + (LV.test ? " test" : "") + (brk ? " brk" : "") + (paused ? " paused" : "") + (sec <= 10 ? " soon" : "") },
+    LV.test ? el("div", { class:"lv-test", text:"🧪 TEST · rundy po 20 s · nic się nie zapisuje" }) : null,
     el("div", { class:"lv-top" }, el("div", { class:"lv-clock" }, el("span", { id:"lv-time", class:"lv-time", role:"timer", text:HZ.fmtClock(sec) })),
-      el("div", { class:"lv-info" }, el("b", { text: paused ? "Pauza" : brk ? "Zmiana stacji!" : `Runda ${LV.round + 1} z ${n}` }), el("span", { text: brk ? `Za chwilę runda ${LV.round + 2} z ${n}` : LV.round >= n - 1 ? "Ostatnia runda" : `Zmiana co ${LV.min} min` }),
+      el("div", { class:"lv-info" }, el("b", { text: paused ? "Pauza" : brk ? "Zmiana stacji!" : `Runda ${LV.round + 1} z ${n}` }), el("span", { text: brk ? `Za chwilę runda ${LV.round + 2} z ${n}` : LV.round >= n - 1 ? "Ostatnia runda" : LV.test ? "Na zajęciach: zmiana co " + LV.min + " min" : `Zmiana co ${LV.min} min` }),
         el("div", { class:"lv-ctl" }, el("button", { "aria-label":"Poprzednia runda", disabled: LV.round <= 0 || null, onclick(){ jump(-1); }, text:"‹" }),
           el("button", { class:"primary", onclick(){ lvAudio(); if (paused){ LV.end = Date.now() + LV.left; LV.left = null; } else { LV.left = lvLeft(); LV.end = null; } lvSave(); render(); }, text: paused ? "▶ Wznów" : "❚❚ Pauza" }),
           el("button", { "aria-label":"Następna runda", disabled: LV.round >= n - 1 || null, onclick(){ jump(1); }, text:"›" }),
@@ -1163,7 +1172,7 @@ function liveScreen(){
           el("button", { "aria-pressed":String(LV.snd), "aria-label":"Dźwięk", onclick(){ LV.snd = !LV.snd; lvAudio(); lvSave(); render(); if (LV.snd) lvBeep([0]); }, text: LV.snd ? "🔔" : "🔕" }),
           document.documentElement.requestFullscreen ? el("button", { "aria-label":"Pełny ekran", onclick: full, text:"⛶" }) : null,
           el("button", { onclick(){ if (LV.left == null){ LV.left = lvLeft(); LV.end = null; } LV.edit = true; lvSave(); render(); }, text:"Zmień" }),
-          el("button", { onclick(){ if (window.confirm("Zakończyć tryb zajęć?")) lvClose(); }, text:"Zakończ" })))),
+          el("button", { onclick(){ if (LV.test) lvEndTest(); else if (window.confirm("Zakończyć tryb zajęć?")) lvClose(); }, text: LV.test ? "Zakończ test" : "Zakończ" })))),
     el("div", { class:"lv-track" }, el("span", { id:"lv-bar", style:`width:${LV.dur ? Math.min(100, 100 - lvLeft() / LV.dur * 100) : 0}%` })),
     el("div", { class:"lv-grid", style:`--cols:${n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n === 9 ? 3 : 4}` }, st.map((x, i) => { const ex = HZ.exById(x.exId), ppl = at(i);
       return el("section", { class:"lv-st" + (HZ.secOf(x) === "main" ? " main" : "") + (ppl.length ? "" : " empty") }, el("div", { class:"lv-sth" }, el("span", { class:"lv-no", text:lbs[x.id].split(" ").pop() }), el("div", {}, el("h2", { text:ex.name }), el("span", { text:[`${x.sets} × ${HZ.repsTxt(x)}`, x.note].filter(Boolean).join(" · ") }))),
@@ -1176,7 +1185,10 @@ function liveSetup(){
   const back = () => { if (LV.edit){ LV.edit = false; lvSave(); render(); } else lvClose(); };
   return el("div", { class:"lv-setup stack" },
     el("div", { class:"row between", style:"flex-wrap:nowrap" }, el("button", { class:"ghost", onclick: back, text:"‹ Wróć" }), el("span", { class:"small muted", text:HZ.fmtDate(w.date, true) })),
-    el("h1", { text:"Tryb zajęć" }),
+    el("div", { class:"row", style:"gap:10px" }, el("h1", { text:"Tryb zajęć" }), el("span", { class:"chip warn", text:"beta" })),
+    LV.edit ? null : el("div", { class:"card" }, el("h3", { text:"🧪 Wypróbuj przed zajęciami" }), el("p", { class:"small muted", text:`Test przejdzie wszystkie stacje w przyspieszeniu: 20 s pracy i krótka zmiana${n ? `, razem ok. ${Math.max(1, Math.round((n * 20 + Math.max(0, n - 1) * Math.min(LV.brk, 8)) / 60))} min` : ""}. Nic się nie zapisuje, klienci nic nie widzą.` }),
+      el("div", { class:"row" }, el("button", { class:"lv-try", disabled: !n || !people || null, async onclick(){ lvAudio(); lvFit(); if (LV.show) await lvPlansLoad(); LV.test = true; LV.round = 0; lvPhase("work", Date.now()); lvBeep([0, .35, .7], 1100, .3); lvBeeped = null; lvSave(); render(); window.scrollTo(0, 0); }, text:"▶ Uruchom test" }),
+        el("button", { class:"ghost", onclick(){ LV.snd = true; lvAudio(); lvSave(); lvBeep([0, .35, .7], 1100, .3); toast("Słychać 3 sygnały? Jeśli nie, podgłośnij urządzenie."); }, text:"🔔 Sprawdź dźwięk" }))),
     el("div", { class:"card" }, el("h3", { text:"1. Czas" }), el("div", { class:"lv-steps" }, step("Praca na stacji", "min", 1, 1, 60, v => `${v} min`), step("Przerwa na zmianę", "brk", 15, 0, 300, v => v ? HZ.fmtClock(v) : "brak")),
       n ? el("p", { class:"small muted", text:`${n} ${HZ.plural(n, "runda", "rundy", "rund")}, razem ok. ${Math.round(total / 60)} min` }) : null),
     el("div", { class:"card" }, el("h3", { text:"2. Stacje w rotacji" }), el("p", { class:"small muted", text:"Stuknij, żeby wyłączyć ćwiczenie, które robicie poza rotacją." }),

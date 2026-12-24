@@ -241,7 +241,7 @@ HZ.setTheme = patch => { const t = { ...HZ.getTheme(), ...patch }; try { localSt
 try { HZ.applyTheme(); if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", HZ.applyTheme); } catch(e){}
 
 /* ---------- automatic update: when a newer version is published, every open app reloads itself ---------- */
-HZ.APP_V = "202612241630";
+HZ.APP_V = "202612241650";
 HZ.checkUpdate = async () => { try {
   const r = await fetch("version.json?t=" + Date.now(), { cache:"no-store" }); if (!r.ok) return;
   const { v } = await r.json(); if (!v || v === HZ.APP_V) return;

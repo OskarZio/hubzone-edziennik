@@ -1269,3 +1269,4 @@ button.lv-chip.on{background:var(--accent-soft);border-color:var(--accent);color
 @media (max-width:600px){ .lv-top{flex-direction:column;align-items:flex-start} .lv-info{flex:none;width:100%} .lv-ctl button{flex:1 0 auto} .lv-time{font-size:7rem} }
 .lv-p :is(b,.lv-kg){white-space:nowrap}
 @media (min-width:900px){ .lv-grid{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr))} }
+.lv-test{align-self:flex-start;padding:6px 14px;border-radius:99px;background:var(--accent-soft);font-weight:700;font-size:clamp(.9rem,1.2vw,1.3rem)}
