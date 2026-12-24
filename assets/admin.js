@@ -365,18 +365,21 @@ function workoutsView(){
           el("button", { class:"danger", async onclick(){ const { error } = await HZ.api.deleteWorkout(w.id); if (error){ toast(HZ.dbError(error)); return; }
             S.workouts = S.workouts.filter(x => x.id !== w.id); A.confirmDel = null; toast("Usunięto"); render(); }, text:"Usuń" }),
           el("button", { onclick(){ A.confirmDel = null; render(); }, text:"Anuluj" })) : null]; };
-  if (next) out.push(el("div", { class:"card next-w" }, el("div", { class:"stack", style:"gap:2px" }, el("span", { class:"eyebrow", text:(next.date === today ? "Dziś · " : "Najbliższy · ") + meta(next) }),
+  const L = [], P = [];
+  if (next) L.push(el("div", { class:"card next-w" }, el("div", { class:"stack", style:"gap:2px" }, el("span", { class:"eyebrow", text:(next.date === today ? "Dziś · " : "Najbliższy · ") + meta(next) }),
     el("h2", { text:next.title || HZ.fmtDate(next.date, true) }), next.title ? el("span", { class:"small muted", text:HZ.fmtDate(next.date, true) }) : null, next.note ? el("p", { class:"small muted", text:next.note }) : null), ...details(next, true)));
   const lim = A.allW ? rest.length : 6;
-  if (rest.length) out.push(el("h3", { class:"list-h", text: next ? "Pozostałe treningi" : "Wcześniejsze treningi" }), el("div", { class:"fold-list" }, rest.slice(0, lim).map(w =>
+  if (rest.length) P.push(el("h3", { class:"list-h", text: next ? "Pozostałe treningi" : "Wcześniejsze treningi" }), el("div", { class:"fold-list" }, rest.slice(0, lim).map(w =>
     HZ.fold("w-" + w.id, HZ.fmtDate(w.date, true) + (w.title ? " · " + w.title : ""), [meta(w), ...names(w)].join(" · "), () => details(w), render))));
-  if (rest.length > lim) out.push(el("button", { class:"ghost", onclick(){ A.allW = true; render(); }, text:`Pokaż starsze (${rest.length - lim})` }));
+  if (rest.length > lim) P.push(el("button", { class:"ghost", onclick(){ A.allW = true; render(); }, text:`Pokaż starsze (${rest.length - lim})` }));
+  if (L.length || P.length) out.push(el("div", { class:"w-cols" + (L.length && P.length ? " two" : "") }, L.length ? el("div", { class:"stack" }, L) : null, P.length ? el("div", { class:"stack" }, P) : null));
   return out;
 }
 const newStation = (section = "acc") => ({ id:HZ.uuid(), section, exId:(S.config.exercises[0] || {}).id, warmup: section === "main" ? 2 : 0, sets:3, reps: section === "main" ? 5 : 10, work:"", rest:"", note:"" });
+const stMore = new Set();   // stations with "Więcej" open in the editor
 function workoutEditor(){
   const w = A.editW;
-  return el("div", { class:"card" },
+  return el("div", { class:"card w-edit" },
     el("h2", { text: w.id ? "Edytuj trening" : "Nowy trening" }),
     el("div", { class:"grid2" },
       el("label", { class:"f" }, "Data", el("input", { id:"we-date", type:"date", value:w.date, onchange(e){ w.date = e.target.value; } })),
@@ -393,34 +396,38 @@ function workoutEditor(){
       return el("section", { class:"stack sec-edit" },
         el("div", { class:"sechead" }, el("h3", { text:sec.title }), el("span", { class:"eyebrow", text:sec.sub })),
         items.length ? null : el("p", { class:"small muted", text: sec.key === "main" ? "Brak bojów. Dodaj np. przysiad, wyciskanie i martwy ciąg." : "Brak stacji akcesoryjnych." }),
-        el("div", { class:"list" }, items.map((s, j) => { const gi = w.stations.indexOf(s);
+        el("div", { class:"st-eds" }, items.map((s, j) => { const gi = w.stations.indexOf(s);
           const swap = other => { const go = w.stations.indexOf(other); [w.stations[gi], w.stations[go]] = [w.stations[go], w.stations[gi]]; render(); };
-          return el("div", { class:"stack" },
+          return el("div", { class:"stack st-ed" },
           el("div", { class:"row", style:"flex-wrap:nowrap" }, el("span", { class:"num", style:"font-size:1.3rem;font-weight:700;min-width:1.8rem;flex:none", text: sec.key === "main" ? j+1 : HZ.stationLabels(HZ.orderStations(w.stations))[s.id] }),
             el("select", { id:`st-ex-${s.id}`, "aria-label":"Ćwiczenie", value:s.exId || "", onchange(e){ s.exId = e.target.value; } }, exOptions(w)),
             el("button", { class:"ghost", "aria-label":"W górę", disabled:j === 0, onclick(){ swap(items[j-1]); }, text:"↑" }),
             el("button", { class:"ghost", "aria-label":"W dół", disabled:j === items.length - 1, onclick(){ swap(items[j+1]); }, text:"↓" }),
             el("button", { class:"ghost", "aria-label":"Usuń", onclick(){ w.stations.splice(gi, 1); render(); }, text:"✕" })),
-          el("div", { class:"row unit-row" }, el("span", { class:"small muted", text:"Klient wpisuje:" }),
-            el("span", { class:"modes unit-sw", role:"group", "aria-label":"Klient wpisuje" }, [["r", "powtórzenia"], ["s", "sekundy"]].map(([u, t]) => el("button", { type:"button", "aria-pressed":String((HZ.isSec(s) ? "s" : "r") === u),
-              title: u === "s" ? "Np. deska, zwis, stanie na rękach" : "Liczba powtórzeń w serii", onclick(){ if (u === "s") s.unit = "s"; else delete s.unit; render(); }, text:t })))),
-          el("div", { class:"grid3" },
+          el("div", { class:"st-fields" },
             sec.key !== "main" ? null : el("label", { class:"f" }, "Serie wstępne", el("input", { id:`st-wu-${s.id}`, inputmode:"numeric", placeholder:"0", value: s.warmup ? String(s.warmup) : "", oninput(e){ s.warmup = Math.min(6, Math.max(0, Math.round(HZ.parseNum(e.target.value) || 0))); } })),
             el("label", { class:"f" }, "Serie robocze", el("input", { id:`st-s-${s.id}`, inputmode:"numeric", value:String(s.sets || ""), oninput(e){ s.sets = Math.round(HZ.parseNum(e.target.value) || 0); } })),
             el("div", { class:"f" }, el("span", { class: HZ.isSec(s) ? "sec-lbl" : null, text: HZ.isSec(s) ? "Sekundy" : "Powtórzenia" }),
               el("input", { id:`st-r-${s.id}`, inputmode:"text", class: HZ.isSec(s) ? "secs" : null, value: HZ.stRange(s) ? `${s.reps}-${s.repsMax}` : String(s.reps || ""), placeholder: HZ.isSec(s) ? "np. 30 albo 20-40 (s)" : "5 albo 6-8", oninput(e){ const r = HZ.parseReps(e.target.value); s.reps = r.reps; s.repsMax = r.repsMax; } })),
+            el("label", { class:"f" }, "Przerwa", el("input", { id:`st-p-${s.id}`, maxlength:"30", value:s.rest || "", placeholder: sec.key === "main" ? "np. 3 min" : "np. 90 s", oninput(e){ s.rest = e.target.value; } }))),
+          (() => { const set = [HZ.isSec(s) ? "sekundy" : null, s.rir != null ? `RIR ${s.rir}` : null, s.work ? s.work : null, s.superset && sec.key !== "main" ? "superseria" : null, s.note ? "uwaga" : null].filter(Boolean).join(" · ");
+            return el("details", { class:"ctl-box st-more", open: stMore.has(s.id) || null, ontoggle(e){ e.target.open ? stMore.add(s.id) : stMore.delete(s.id); } },
+              el("summary", { class:"small", text: set ? "Więcej: " + set : "Więcej (RIR, czas, uwaga, sekundy)" }), el("div", { class:"stack", style:"gap:8px" },
+          el("div", { class:"row unit-row" }, el("span", { class:"small muted", text:"Klient wpisuje:" }),
+            el("span", { class:"modes unit-sw", role:"group", "aria-label":"Klient wpisuje" }, [["r", "powtórzenia"], ["s", "sekundy"]].map(([u, t]) => el("button", { type:"button", "aria-pressed":String((HZ.isSec(s) ? "s" : "r") === u),
+              title: u === "s" ? "Np. deska, zwis, stanie na rękach" : "Liczba powtórzeń w serii", onclick(){ if (u === "s") s.unit = "s"; else delete s.unit; render(); }, text:t })))),
+          el("div", { class:"grid2" },
             el("label", { class:"f" }, "RIR", el("select", { id:`st-rir-${s.id}`, value: s.rir != null ? String(s.rir) : "", onchange(e){ s.rir = e.target.value === "" ? null : Number(e.target.value); } },
               el("option", { value:"", text: w.rir != null ? `jak trening (${w.rir})` : "–" }), [0,1,2,3,4].map(n => el("option", { value:String(n), text:String(n) })))),
-            el("label", { class:"f" }, sec.key === "main" ? "Czas" : "Czas na stacji", el("input", { id:`st-w-${s.id}`, maxlength:"30", value:s.work || "", placeholder:"np. 8 min", oninput(e){ s.work = e.target.value; } })),
-            el("label", { class:"f" }, "Przerwa", el("input", { id:`st-p-${s.id}`, maxlength:"30", value:s.rest || "", placeholder: sec.key === "main" ? "np. 3 min" : "np. 90 s", oninput(e){ s.rest = e.target.value; } }))),
+            el("label", { class:"f" }, sec.key === "main" ? "Czas" : "Czas na stacji", el("input", { id:`st-w-${s.id}`, maxlength:"30", value:s.work || "", placeholder:"np. 8 min", oninput(e){ s.work = e.target.value; } }))),
           el("div", { class:"row", style:"flex-wrap:nowrap" },
             el("input", { id:`st-n-${s.id}`, maxlength:"200", value:s.note || "", placeholder:"Uwaga techniczna (opcjonalnie)", "aria-label":"Uwaga", oninput(e){ s.note = e.target.value; } }),
             el("button", { class:"ghost small", style:"white-space:nowrap", onclick(){ s.section = sec.key === "main" ? "acc" : "main"; render(); }, text: sec.key === "main" ? "→ akcesoria" : "→ trening główny" })),
           sec.key !== "main" && j > 0 ? el("label", { class:"row small", style:"flex-wrap:nowrap;cursor:pointer;gap:6px" },
             el("input", { id:`st-ss-${s.id}`, type:"checkbox", style:"width:auto", checked: s.superset || null, onchange(e){ s.superset = e.target.checked; render(); } }),
-            el("span", { text:"Superseria z poprzednim ćwiczeniem (A1, A2…)" })) : null); })),
+            el("span", { text:"Superseria z poprzednim ćwiczeniem (A1, A2…)" })) : null)); })()); })),
         el("button", { onclick(){ w.stations.push(newStation(sec.key)); render(); }, text:sec.add })); }),
-    el("div", { class:"row" },
+    el("div", { class:"row save-bar" },
       el("button", { class:"primary", async onclick(ev){
         if (!w.date){ toast("Wybierz datę."); return; } if (!w.stations.length){ toast("Dodaj przynajmniej jeden bój albo stację."); return; }
         const row = { ...(w.group ? { group:w.group } : {}), ...(w.open != null ? { open:w.open } : {}), ...(w.openedAt ? { openedAt:w.openedAt } : {}), ...(w.closedAt ? { closedAt:w.closedAt } : {}), id:w.id || HZ.uuid(), date:w.date, ...(Number(w.limit) > 0 ? { limit:Math.min(200, Math.round(Number(w.limit))) } : {}), title:(w.title || "").trim(), note:(w.note || "").trim(), rir: w.rir ?? null,
@@ -561,7 +568,7 @@ function resultsView(){
   const setAbs = async (ids, on) => { const next = new Set(absent); ids.forEach(id => on ? next.add(id) : next.delete(id));
     const { error } = await HZ.api.setAbsent(wid, [...next]); if (error){ toast(error.code === "permission-denied" ? "Wgraj nowe reguły bazy (skrypt u.py)." : HZ.dbError(error)); return; } A.res.absent = next; render(); };
   const typing = rows ? rows.filter(r => !r.log && draftOf(r)).length : 0;
-  const out = [approvalCard(), el("div", { class:"card" },
+  const out = [approvalCard(), el("div", { class:"card res-head" },
     el("div", { class:"stack", style:"gap:8px" }, el("h2", { text: isToday ? "Zajęcia na żywo" : "Wyniki treningu" }), pick),
     rows ? el("div", { class:"grid3" },
       el("div", { class:"stat" }, el("span", { class:"eyebrow", text:"Wysłało" }), el("span", { class:"v", text:`${done.length}/${expected}` })),

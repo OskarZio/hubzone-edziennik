@@ -1194,3 +1194,29 @@ body.admin .view.v-settings > .back-btn,body.admin .view.v-clients > .back-btn{w
   body.admin .view.v-clients:has(> .cl-list) > :not(.acc-sec){grid-column:1/-1}
   .cl-list .ex-list.tiles button.ex-item{min-height:62px;padding:9px 14px}
 }
+
+/* training editor: essentials first, the rest under "Więcej"; save bar always at hand */
+.st-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.st-eds{display:flex;flex-direction:column;gap:10px}
+.st-ed{gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.save-bar{position:sticky;bottom:0;z-index:5;background:var(--surface);padding:10px 0;border-top:1px solid var(--line)}
+.w-cols{display:flex;flex-direction:column;gap:14px}
+/* wide screens: use the whole width */
+@media (min-width:900px){
+  body.admin .wrap{max-width:1240px}
+  .st-fields{grid-template-columns:repeat(auto-fit,minmax(80px,1fr))}
+  .st-eds{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));align-items:start}
+  .w-cols.two{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  .w-cols.two .list-h{display:none}
+  .w-cols:not(.two) .fold-list{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  .res-head{display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:14px}
+  .res-list{display:grid;grid-template-columns:1fr 1fr;column-gap:24px}
+  .res-row.open{grid-column:1/-1}
+  .res-row:last-child{border-bottom:1px solid var(--line)}
+  .res-body > .list{display:grid;grid-template-columns:repeat(3,1fr);gap:0 20px}
+}
+.st-fields > :is(label,div).f{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:600;color:var(--muted);line-height:1.3;margin:0}
+.st-fields:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+.save-bar{flex-wrap:nowrap;gap:6px}
+.save-bar button{white-space:nowrap}
+@media (max-width:420px){ .save-bar button{padding-inline:10px;font-size:.9rem} }
